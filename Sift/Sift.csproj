@@ -17,7 +17,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Sift.ico</ApplicationIcon>
     <AssemblyName>Sift</AssemblyName>
-    <Version>0.2.1</Version>
+    <Version>0.3.0</Version>
     <Description>Independent Windows adaptation of Search by Office Commun</Description>
     <Product>Sift Browser</Product>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
@@ -32,6 +32,13 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)\obj\$(Platform)\$(Configuration)\restart\Sift.Restart.exe" LogicalName="Sift.Restart.exe" />
+  </ItemGroup>
+  <Target Name="CompileRestart" BeforeTargets="PrepareForBuild" Inputs="../Packaging/Restart.cs" Outputs="$(MSBuildProjectDirectory)\obj\$(Platform)\$(Configuration)\restart\Sift.Restart.exe">
+    <MakeDir Directories="$(MSBuildProjectDirectory)\obj\$(Platform)\$(Configuration)\restart" />
+    <Exec Command="&quot;$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319\csc.exe&quot; /nologo /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /out:&quot;$(MSBuildProjectDirectory)\obj\$(Platform)\$(Configuration)\restart\Sift.Restart.exe&quot; &quot;$(MSBuildProjectDirectory)\..\Packaging\Restart.cs&quot;" />
+  </Target>
   <Target Name="CopyWinUIFilesToPublish" AfterTargets="Publish">
     <Copy SourceFiles="$(TargetDir)Sift.pri;$(TargetDir)App.xbf" DestinationFolder="$(PublishDir)" />
   </Target>

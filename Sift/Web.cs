@@ -11,6 +11,7 @@ internal sealed class PageState : IDisposable
     internal readonly Grid Body = new();
     internal readonly Border Surface = new();
     internal WebView2? View;
+    internal FileView? File;
     internal CoreWebView2? Core;
     internal BitmapImage? Favicon;
     internal bool Loading, Sleeping, Suspending, Disposed, Playing, TextMode;
@@ -66,6 +67,8 @@ internal sealed class PageState : IDisposable
     public void Dispose()
     {
         Disposed = true;
+        File?.Dispose();
+        File = null;
         Ticket++;
         ReadCancel?.Cancel();
         ReadCancel?.Dispose();
@@ -76,7 +79,6 @@ internal sealed class PageState : IDisposable
 internal sealed partial class BrowserWindow
 {
     Task<CoreWebView2Environment>? environment;
-    readonly List<CoreWebView2DownloadOperation> downloads = [];
     async Task<CoreWebView2Environment> Engine()
     {
         var task = environment ??= CoreWebView2Environment.CreateWithOptionsAsync(null, Profiles.WebViewFor(profileId),
@@ -98,7 +100,7 @@ internal sealed partial class BrowserWindow
         if (p.Disposed)
             return;
         var controller = Controller(env, p.Tab.Private);
-        var view = new WebView2 { HorizontalAlignment = H.Stretch, VerticalAlignment = V.Stretch };
+        var view = new WebView2 { HorizontalAlignment = H.Stretch, VerticalAlignment = V.Stretch, AllowDrop = false };
         p.View = view;
         Exception? problem = null;
         view.CoreWebView2Initialized += (_, e) => problem = e.Exception;
@@ -261,26 +263,7 @@ internal sealed partial class BrowserWindow
                 e.Cancel = true;
                 return;
             }
-            if (BeginReleaseDownload(p, e))
-                return;
-            var op = e.DownloadOperation;
-            p.Downloads++;
-            if (!p.Tab.Private)
-            {
-                downloads.Insert(0, op);
-                if (downloads.Count > 60)
-                    downloads.RemoveAt(downloads.Count - 1);
-            }
-            // Leave the native download confirmation and file picker in control.
-            op.StateChanged += (_, _) =>
-            {
-                if (!Live() || op.State == CoreWebView2DownloadState.InProgress)
-                    return;
-                p.Downloads = Math.Max(0, p.Downloads - 1);
-                Notify(op.State == CoreWebView2DownloadState.Completed ? "Download complete" : "Download interrupted");
-                if (overlay == "Downloads")
-                    ShowPanel("Downloads");
-            };
+            StartDownload(p, e);
         };
         core.ContainsFullScreenElementChanged += (_, _) =>
         {
@@ -341,7 +324,7 @@ internal sealed partial class BrowserWindow
     }
     async Task Navigate(PageState p, string url, bool forceWeb = false)
     {
-        if (p.Disposed || !Navigation.Web(url))
+        if (p.Disposed || p.Tab.Local || !Navigation.Web(url))
             return;
         if (!forceWeb && (p.TextMode || (state.TextFirst && p.Core == null && p.Failure == null)))
         {
@@ -391,13 +374,16 @@ internal sealed partial class BrowserWindow
         var url = Navigation.Resolve(target, state.Engine);
         if (url == null)
         {
-            Notify("Enter an HTTP or HTTPS address, or search for a phrase.");
+            Notify(LocalFiles.LooksLikePath(target) ? "Press Ctrl+O to open a file on this PC." : "Enter an HTTP or HTTPS address, or search for a phrase.");
             return;
         }
         Dismiss(false);
         if (!pages.TryGetValue(Current.Id, out var p))
             return;
-        _ = Navigate(p, url);
+        if (p.Tab.Local)
+            NewTab(url, p.Tab.Private);
+        else
+            _ = Navigate(p, url);
     }
     void Travel(int amount)
     {
@@ -426,6 +412,11 @@ internal sealed partial class BrowserWindow
     {
         if (!pages.TryGetValue(Current.Id, out var p) || Current.IsBlank)
             return;
+        if (p.Tab.Local)
+        {
+            _ = LoadFile(p);
+            return;
+        }
         if (p.Loading)
         {
             p.Ticket++;
@@ -540,6 +531,8 @@ internal sealed partial class BrowserWindow
     void Mute(BrowserTab t)
     {
         t.Muted = !t.Muted;
+        if (pages.GetValueOrDefault(t.Id)?.File?.Player is { } player)
+            player.IsMuted = t.Muted;
         if (pages.GetValueOrDefault(t.Id)?.Core is { } core)
             core.IsMuted = t.Muted;
         Changed();

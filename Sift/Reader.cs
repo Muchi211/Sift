@@ -5,7 +5,7 @@ internal sealed partial class BrowserWindow
 {
     async Task ReadNetwork(PageState p, string url, bool remember = true)
     {
-        if (p.Disposed || !Navigation.Web(url))
+        if (p.Disposed || p.Tab.Local || !Navigation.Web(url))
             return;
         p.ReadCancel?.Cancel();
         p.ReadCancel?.Dispose();
@@ -57,7 +57,7 @@ internal sealed partial class BrowserWindow
     }
     async void ToggleReader(BrowserTab tab)
     {
-        if (!pages.TryGetValue(tab.Id, out var p) || tab.IsBlank)
+        if (!pages.TryGetValue(tab.Id, out var p) || tab.IsBlank || tab.Local)
             return;
         Dismiss(false);
         if (p.TextMode)
@@ -141,6 +141,16 @@ internal sealed partial class BrowserWindow
                 b.MinHeight = 23;
                 b.Padding = new(0);
                 b.HorizontalAlignment = rtl ? H.Right : H.Left;
+                b.RightTapped += (_, e) =>
+                {
+                    e.Handled = true;
+                    var menu = new MenuFlyout();
+                    menu.Option("Open in new tab", () => NewTab(item.Link, page.Tab.Private), "\uE710");
+                    menu.Option("Copy link", () => CopyText(item.Link), "\uE8C8");
+                    if (LinkDownload.Suggested(item.Link) != null)
+                        menu.Option("Download link", () => { FocusPane(page.Tab); DownloadLink(item.Link); }, "\uE896");
+                    menu.ShowMenu(b);
+                };
                 content.Children.Add(b);
                 continue;
             }

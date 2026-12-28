@@ -1,5 +1,5 @@
 Sift for Windows
-Private preview 0.2.1  |  x64  |  28 December 2026
+Private preview 0.3.0  |  x64  |  28 December 2026
 
 Start
 
@@ -9,17 +9,33 @@ For the portable build, extract the entire ZIP to a folder and open Sift.exe. Ke
 
 The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or sign you in automatically.
 
+Local files
+
+Press Ctrl+O or choose Open files from the three-dot menu. You can select several files at once. To drag and drop from Explorer, use Sift's sidebar or the blank part of a new tab. Each accepted file gets a tab. Sift opens up to 32 per batch and reads each file when you select its tab.
+
+Use the arrows, page number box and zoom controls for PDFs. Select Fit to reset the zoom. Images have the same zoom controls. Media files open paused and use the Windows codecs available on this PC. Sift supports common formats such as JPEG, PNG, WebP, GIF, MP4, WebM, MP3, M4A, WAV and FLAC. Some formats need additional Windows codecs. Password-protected PDFs and online-only files may not open.
+
+Text files and offline HTML previews can be up to 8 MB. Sift leaves out scripts, forms and external resources. It shows text for large HTML previews or if WebView2 is unavailable. A local tab keeps its file path in memory. Sift excludes it from history, bookmarks, tab restore and recently closed tabs. Use Ctrl+R to read the file again.
+
+Downloads
+
+Press Ctrl+J or choose Downloads. Each profile has separate regular and private lists. Switch to the appropriate tab type to see its downloads. Search by file or site, watch progress, pause, resume where supported or cancel. Click Open in Sift for a supported file or Show in folder for other files. Programs never launch from this panel. Clear finished removes entries from the list and keeps the files. Private entries clear when the last private tab closes. Finish private downloads before closing the last tab.
+
+Settings > Downloads lets you choose a folder for each download. The link button in Downloads saves a public HTTPS file link without sign-in cookies. The link must end in a supported file type, up to 2 GB. It uses Windows Internet zone marking and needs a compatible local drive. For authenticated sites and other files, use a full page's own download link. Downloads you save remain on your PC.
+
 Updating from inside Sift
 
-Open the three-dot menu, choose Check for updates and select Check GitHub. Use a GitHub account with access to the private project and sign in inside Sift when prompted. A login in another browser is separate. Select Download Sift if a newer version appears. You can switch tabs while downloading. Leave the download tab open, then return to Check for updates. Save your work before choosing Close Sift and install. Windows Setup opens and all private tabs will close. Reopen Sift from Start when it finishes.
+Use the three-dot menu > Check for updates. The Updates panel checks your private repository on request. The GitHub session for your regular Sift profile must have access. If asked, sign in on GitHub within Sift and check again. Select Download Sift and continue browsing. Return to Updates to install. When ready, save your work, finish downloads and choose Install and restart. All windows close, private tabs are lost and Windows Setup updates and reopens the installed copy. Portable folders are separate.
 
-The first upgrade from 0.1.0 requires the installer. In 0.2.0, leave the download tab selected until the prompt appears. If needed, reopen Check for updates and select Choose update ZIP. From 0.2.1, signed GitHub updates download directly inside the browser.
+If you have already downloaded the original signed setup ZIP, use Choose update ZIP in Updates. The download list can also offer Verify update. Sift checks the release signature and installer before asking to install. You always decide when to restart.
+
+The first upgrade from 0.1.0 requires the MSI once. In 0.2.0 or 0.2.1, select Check for updates > Check GitHub. Keep the download tab open and selected. Choose Download Sift, then Close Sift and install. Reopen Sift from Start once Setup finishes.
 
 Features introduced in 0.2.0
 
 New tabs open with one search field. Select the icon inside the search field for search and text options. Google is the default for new profiles. Existing profiles switch to Google once. Dark mode remains available in Settings along with Reduce animations. Use Ctrl+S to fold or expand the sidebar and Ctrl+L to see the full address.
 
-Open the three-dot menu for profiles, bookmarks, history, downloads, extensions and updates. Select Check for updates to open the updates panel. Check GitHub opens the private project in a regular tab and requires access to the repository and a published release. No automatic background checks run. You can also select Choose update ZIP and open a newer original setup ZIP. Sift checks its digital signature and verifies the installer before asking you to close Sift. This separate update signature does not sign the Windows executable or MSI.
+Open the three-dot menu for profiles, bookmarks, history, downloads, extensions and updates.
 
 Use Ctrl+Alt+B for HaramBlur. Select Install HaramBlur for the regular profile. Reload regular tabs and check that it is working. Detection is imperfect and requires Chrome features that WebView2 may lack. You can choose Blur media or Hide media in the same panel for common image and video elements in regular and private tabs. This separate option affects all such elements and does not recognize people. Some images, backgrounds or frames can escape it. Choose Off to reverse it. Reload open pages to refresh embedded content.
 
@@ -49,13 +65,14 @@ Content blocking
 
 Sift's own blocking runs by default, including in private tabs. It checks a local domain list, hides known YouTube ad placements, mutes detected player ads and clicks the visible Skip button when available. Some ads can still play. The shield shows which controls apply. Use Ctrl+N to open a regular tab for uBlock Origin. WebView2 registers the extension for regular tabs only. Settings > uBlock Origin offers separate downloads of the official classic and Lite extensions for regular tabs. Choose an edition only if you trust it to read and change pages. Sift checks the official download size, SHA-256 and manifest. Only a confirmed Enabled status means WebView2 reported activation. That status does not verify every filter or cover private tabs or text view.
 
-Classic uses Manifest V2. Consumer Edge has retired support for it, so WebView2 may reject it. Lite is a separate Manifest V3 extension. Neither is preinstalled. There is no automatic switch between editions. Extension versions are fixed in this preview. The app has no automatic updater.
+Classic uses Manifest V2. Consumer Edge has retired support for it, so WebView2 may reject it. Lite is a separate Manifest V3 extension. Neither is preinstalled. There is no automatic switch between editions. Extension versions are fixed in this preview. App updates are user-initiated.
 
 Useful keys
 
 Ctrl+Alt+F  NoMusic
 Ctrl+Alt+B  HaramBlur and media cover
 Ctrl+Shift+P  Open iCloud Passwords
+Ctrl+O      Open files
 Ctrl+L      Address or search
 Ctrl+K      Find an open tab
 Ctrl+Alt+N  Split the current Space

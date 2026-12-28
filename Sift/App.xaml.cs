@@ -108,6 +108,7 @@ public partial class App : Application
             browser.Activate();
         return browser;
     }
+    internal bool HasDownloads => windows.Values.Any(browser => browser.HasDownloads);
     internal void CloseForUpdate()
     {
         foreach (var browser in windows.Values.ToArray())

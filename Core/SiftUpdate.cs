@@ -25,6 +25,14 @@ public static class SiftUpdate
         return u.Host is "release-assets.githubusercontent.com" or "objects.githubusercontent.com"
             && u.AbsolutePath.StartsWith("/github-production-release-asset/" + RepositoryId + "/", StringComparison.Ordinal);
     }
+    public static bool IsSetupName(string name)
+    {
+        const string prefix = "Sift-Setup-", suffix = "-x64.zip";
+        return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) &&
+            name.Length > prefix.Length + suffix.Length && Parse(name[prefix.Length..^suffix.Length]) != null;
+    }
+    public static bool IsCheckPage(string url) =>
+        url == Latest || FromReleasePage(url) != null;
     public static bool IsGitHubLogin(string address)
         => Uri.TryCreate(address, UriKind.Absolute, out var u) && u.Scheme == "https" && u.IsDefaultPort &&
             u.Host == "github.com" && u.UserInfo == "" && u.AbsolutePath is "/login" or "/session";
@@ -102,7 +110,13 @@ public static class SiftUpdate
         return version;
     }
     public static string Stage(string zipPath, Version current, Version expected, string updateRoot)
+        => StageForRestart(zipPath, current, expected, updateRoot).Path;
+    public static (string Path, string Sha256) StageForRestart(string zipPath, Version current, Version expected, string updateRoot)
     {
+        using var locked = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        Require(locked.Length is > 0 and < Limit);
+        using var package = new ZipArchive(locked, ZipArchiveMode.Read);
+        var signed = Read(package);
         Require(expected > current);
         string temp = Path.Combine(updateRoot, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
@@ -110,7 +124,7 @@ public static class SiftUpdate
         try
         {
             Require(Verify(zipPath, current, temp) == expected);
-            return path;
+            return (path, signed.Sha256);
         }
         catch
         {

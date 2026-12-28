@@ -126,6 +126,7 @@ internal sealed partial class BrowserWindow
         if (overlay == null)
             return;
         HideDashboard();
+        if (overlay == "Downloads") ResetDownloadRows();
         overlay = null;
         overlayVersion++;
         sheet.Child = null;
@@ -138,6 +139,7 @@ internal sealed partial class BrowserWindow
     {
         if (overlay == "Extension options" && type != overlay)
             HideDashboard();
+        if (overlay == "Downloads" && type != "Downloads") ResetDownloadRows();
         overlay = type;
         int version = ++overlayVersion;
         sheet.Child = body;

@@ -1,4 +1,4 @@
-Sift for Windows 0.2.1
+Sift for Windows 0.3.0
 Private preview • December 2026
 
 Sift is an independent Windows adaptation of Search by Office Commun. The name and icon in this preview are separate from the original app. Office Commun, Microsoft and the uBlock Origin contributors have not endorsed this preview.
@@ -20,7 +20,13 @@ https://privacy.microsoft.com/privacystatement
 
 Updates
 
-Check GitHub opens the private Sift releases page in a regular tab after you request it. GitHub receives the normal browser request and can ask you to sign in. Sift does not ask for or store an update token. GitHub sign-in cookies may remain in the regular profile. On request, the installer ZIP downloads to a fresh subdirectory under %LOCALAPPDATA%\SiftBrowser\Updates. An update requires the release signature, exact version, byte length and SHA-256 check, followed by your confirmation. The local ZIP option verifies the signed release manifest and installer on this PC. It stages only a newer verified MSI under %LOCALAPPDATA%\SiftBrowser\Updates after confirmation. Windows Setup opens interactively. The MSI itself has no Authenticode signature.
+Check for updates uses a short-lived WebView2 control in your regular profile to check the private GitHub release. GitHub receives this request only when requested by the user. Sign-in, if needed, opens in a regular tab. Sift does not store a separate token. The profile may retain GitHub cookies. Downloads and staged installers use fresh folders under %LOCALAPPDATA%\SiftBrowser\Updates. The app checks the release signature, version, size and SHA-256 before and after you choose to install. A small helper runs Windows Setup for the current user after Sift closes, then opens the installed copy. The update signature is separate from Windows Authenticode. The Windows installer and executable are unsigned.
+
+Local files and downloads
+
+Sift does not send the files you open to an online viewer. It reads files chosen through Open files, drop or completed downloads. Windows may keep file dialog activity. Local file tabs are excluded from Sift session storage, history, bookmarks and tab restore. Static HTML preview removes active content and rejects external requests. Browser media extensions apply to web pages, not the local player.
+
+The download list is kept in memory by profile and browsing mode. Closing the last private tab removes that list. Downloaded files can remain on disk. Regular WebView2 downloads may remain in Windows or WebView2 records. The direct HTTPS download option is cookie-free and contacts the chosen server and its redirects when you request a download.
 
 Additional controls
 

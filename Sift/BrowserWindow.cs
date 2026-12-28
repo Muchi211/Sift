@@ -16,12 +16,12 @@ internal sealed partial class BrowserWindow : Window
     Space Here => state.Here;
     new BrowserTab Current => Here.Current;
     readonly Grid root = GridOf(), layout = GridOf([Auto, Star()], [Auto, Auto, Star()]);
-    readonly Grid stage = GridOf(), head = GridOf([Auto, Auto, Auto, Auto, Star(), Auto, Auto, Auto]);
+    readonly Grid stage = GridOf(), head = GridOf([Auto, Auto, Auto, Auto, Star(), Auto, Auto, Auto, Auto]);
     readonly Grid side = GridOf([Star(), Px(4)], [Auto, Star(), Auto]);
     readonly Border strip = new(), shade = new(), sheet = new(), toast = new();
     readonly Border drag = new() { Background = Clear };
     readonly ProgressBar progress = new() { Height = 2, IsIndeterminate = true, VerticalAlignment = V.Bottom, IsHitTestVisible = false };
-    readonly Button back, forward, refresh, location, shield, more, layoutToggle;
+    readonly Button back, forward, refresh, location, shield, more, layoutToggle, downloadButton;
     readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     readonly DispatcherTimer idle = new() { Interval = TimeSpan.FromSeconds(20) };
     readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
@@ -92,9 +92,10 @@ internal sealed partial class BrowserWindow : Window
         location.HorizontalContentAlignment = H.Stretch;
         location.Padding = new(14, 0, 14, 0);
         shield = head.Add(Tool("\uEA18", "Site protection", SiteMenu), 5);
-        profileButton = head.Add(Tool("\uE77B", "Profiles", ShowProfiles), 6);
-        more = head.Add(Tool("\uE712", "More options", MainMenu), 7);
-        head.Add(progress, 0, 0, 8);
+        downloadButton = head.Add(Tool("\uE896", "Downloads  Ctrl+J", () => ShowPanel("Downloads")), 6);
+        profileButton = head.Add(Tool("\uE77B", "Profiles", ShowProfiles), 7);
+        more = head.Add(Tool("\uE712", "More options", MainMenu), 8);
+        head.Add(progress, 0, 0, 9);
         layout.Add(side, 0, 2);
         side.Add(spaceButton);
         tabsScroll.Content = tabColumn;
@@ -122,6 +123,7 @@ internal sealed partial class BrowserWindow : Window
         toast.CornerRadius = new(10);
         toast.MaxWidth = 600;
         Content = root;
+        EnableFileDrops();
         if (customBar)
             SetTitleBar(drag);
         root.RequestedTheme = state.Theme switch
@@ -153,6 +155,7 @@ internal sealed partial class BrowserWindow : Window
         Closed += (_, _) =>
         {
             quitting = true;
+            ReleaseDownloads();
             StopUpdateDownload();
             saveTimer.Stop();
             toastTimer.Stop();
@@ -219,7 +222,9 @@ internal sealed partial class BrowserWindow : Window
         foreach (var p in pages.Values)
         {
             p.Body.Background = Ground;
-            if (p.Tab.IsBlank)
+            if (p.Tab.Local)
+                p.File?.Repaint?.Invoke();
+            else if (p.Tab.IsBlank)
                 Blank(p);
             else if (p.Article != null)
                 ShowArticle(p);
@@ -239,7 +244,7 @@ internal sealed partial class BrowserWindow : Window
     void ResizeBar()
     {
         head.Padding = new(7, 0, customBar ? Math.Max(144, AppWindow.TitleBar.RightInset / Math.Max(1, root.XamlRoot?.RasterizationScale ?? 1) + 5) : 8, 0);
-        location.MaxWidth = Math.Clamp(root.ActualWidth - 425, 112, 465);
+        location.MaxWidth = Math.Clamp(root.ActualWidth - 457, 100, 465);
     }
     void RenderBar()
     {
@@ -264,13 +269,14 @@ internal sealed partial class BrowserWindow : Window
         }
         Set(layoutToggle, state.TopTabs ? "\uE8A9" : Folded ? "\uE700" : "\uE8A0");
         Set(more, "\uE712", Ink);
+        RefreshDownloadButton();
         bool goBack = textView ? p!.Back.Count > 0 : core?.CanGoBack == true;
         bool goForward = textView ? p!.Forward.Count > 0 : core?.CanGoForward == true;
         back.Visible(has && goBack);
         forward.Visible(has && goForward);
         refresh.Visible(has);
         location.Visible(has);
-        shield.Visible(has && !textView);
+        shield.Visible(has && !textView && !t.Local);
         progress.IsIndeterminate = loading;
         progress.Visible(loading);
         if (!has)
@@ -281,14 +287,14 @@ internal sealed partial class BrowserWindow : Window
         }
         Set(back, "\uE72B");
         Set(forward, "\uE72A");
-        Set(refresh, loading ? "\uE711" : "\uE72C");
-        Name(refresh, loading ? "Stop loading  Esc" : "Reload  Ctrl+R");
+        Set(refresh, loading && !t.Local ? "\uE711" : "\uE72C");
+        Name(refresh, loading && !t.Local ? "Stop loading  Esc" : "Reload  Ctrl+R");
         Set(shield, "\uEA18", protect ? Good : Muted);
         location.Background = Clear;
         var info = GridOf([Auto, Star(), Auto]);
         bool insecure = t.Url.StartsWith("http:", StringComparison.OrdinalIgnoreCase);
-        info.Add(Icon(insecure ? "\uE7BA" : t.Private ? "\uE72E" : textView ? "\uE736" : "\uE774", 12, insecure ? Warning : Muted));
-        string caption = Navigation.Authority(t.Url);
+        info.Add(Icon(t.Local ? FileGlyph(t.LocalPath!) : insecure ? "\uE7BA" : t.Private ? "\uE72E" : textView ? "\uE736" : "\uE774", 12, insecure ? Warning : Muted));
+        string caption = t.Local ? "Local file  ·  " + t.Label : Navigation.Authority(t.Url);
         if (textView)
             caption = "Text view  ·  " + caption;
         if (insecure)
@@ -298,7 +304,7 @@ internal sealed partial class BrowserWindow : Window
         if (t.Private)
             info.Add(Text("Private", 11, Muted), 2);
         location.Content = info;
-        Name(location, t.Url);
+        Name(location, t.Local ? "Local file  ·  " + t.Label : t.Url);
         Name(shield, $"Site protection · {p?.Blocked ?? 0} blocked");
     }
     void Notify(string message)
@@ -375,18 +381,20 @@ internal sealed partial class BrowserWindow : Window
         var g = state.Spaces.FirstOrDefault(s => s.Tabs.Contains(tab));
         if (g == null)
             return;
-        if (!tab.Private && !tab.IsBlank)
+        if (!tab.Private && !tab.IsBlank && !tab.Local)
         {
             closed.Insert(0, tab);
             if (closed.Count > 25)
                 closed.RemoveAt(25);
         }
+        var lastPrivate = tab.Private && !state.All.Any(t => t != tab && t.Private);
         g.Remove(tab, state.PrivateByDefault);
         if (pages.Remove(tab.Id, out var page))
         {
             stage.Children.Remove(page.Frame);
             page.Dispose();
         }
+        if (lastPrivate) ForgetPrivateDownloads();
         Rebuild();
     }
     void Undo()
@@ -423,7 +431,7 @@ internal sealed partial class BrowserWindow : Window
     }
     void ToggleBookmark()
     {
-        if (Current.IsBlank)
+        if (Current.IsBlank || Current.Local)
             return;
         state.ToggleBookmark(Current);
         Notify(state.Bookmarks.Any(b => b.Url == Current.Url) ? "Bookmark added" : "Bookmark removed");
@@ -526,7 +534,9 @@ internal sealed partial class BrowserWindow : Window
                     else
                         FocusPane(t);
                 }), true);
-                if (t.IsBlank)
+                if (t.Local)
+                    _ = LoadFile(page);
+                else if (t.IsBlank)
                     Blank(page);
                 else
                     _ = Navigate(page, t.Url);

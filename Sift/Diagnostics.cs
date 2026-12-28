@@ -55,6 +55,7 @@ internal sealed partial class BrowserWindow
             CloseTab(testPrivate);
             state.PrivateByDefault = false;
             await Capture("new");
+            await FileTests(Verify);
             var initial = Current;
             var web = pages[initial.Id];
             ShowAddress();
@@ -281,9 +282,10 @@ internal sealed partial class BrowserWindow
             Verify("Clear activity resets history and session", cleared.History.Count == 0 && !cleared.Restore && closed.Count == 0);
             Verify("Clear activity retains pins and bookmarks", cleared.Bookmarks.Count > 0 && cleared.All.Any(t => t.Pinned));
             Verify("Clear activity keeps alternate profile", Profiles.StoreFor(alt.Id).Load().History.Count > 0);
-            ShowUpdates();
+            OpenUpdates();
+            Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && checkingRelease == null && updateDownload == null && readyVersion == null && InstalledVersion == new Version(0, 2, 1));
+            Verify("Updater waits for user request", overlay == "Updates" && checkingRelease == null && updateDownload == null && readyVersion == null && InstalledVersion == new Version(0, 3, 0));
             using (var sample = new PageState(new BrowserTab { Url = SiftUpdate.Latest }, Ground))
             {
                 checkingRelease = sample.Tab;
@@ -293,10 +295,10 @@ internal sealed partial class BrowserWindow
                 sample.Tab.Url = SiftUpdate.SignIn;
                 ReleasePage(sample, 200);
                 Verify("Sign-in stays in the requesting tab", checkingRelease == sample.Tab);
-                sample.Tab.Url = SiftUpdate.Repo + "/releases/tag/v0.2.1";
+                sample.Tab.Url = SiftUpdate.Repo + "/releases/tag/v0.3.0";
                 ReleasePage(sample, 200);
                 Verify("Release check identifies the installed version", githubVersion == InstalledVersion && !needsGitHubLogin);
-                sample.Tab.Url = SiftUpdate.Repo + "/releases/tag/v0.2.2";
+                sample.Tab.Url = SiftUpdate.Repo + "/releases/tag/v0.3.1";
                 checkingRelease = sample.Tab;
                 ReleasePage(sample, 200);
                 ShowUpdates();
@@ -317,7 +319,7 @@ internal sealed partial class BrowserWindow
                     Dismiss();
                     await VerifyPackage(args[at + 1], InstalledVersion, sample.Tab);
                     Verify("Verified background ZIP leaves current tab in place", overlay == null && readyVersion == null && updateNote.Contains("already have"));
-                    await VerifyPackage(args[at + 1], new Version(0, 2, 2), sample.Tab);
+                    await VerifyPackage(args[at + 1], new Version(0, 3, 1), sample.Tab);
                     Verify("Reject ZIP version different from selected release", readyVersion == null && updateNote.Contains("could not be verified"));
                 }
             }

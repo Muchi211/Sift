@@ -26,7 +26,9 @@ public sealed class BrowserTab
     {
         get; set;
     }
-    [JsonIgnore] public bool IsBlank => Url.Length == 0;
+    [JsonIgnore] public string? LocalPath { get; set; }
+    [JsonIgnore] public bool Local => LocalPath != null;
+    [JsonIgnore] public bool IsBlank => !Local && Url.Length == 0;
     [JsonIgnore] public string Label => !string.IsNullOrWhiteSpace(Title) ? Title : IsBlank ? Private ? "Private tab" : "New tab" : Navigation.Authority(Url);
 }
 public sealed class Space
@@ -102,7 +104,7 @@ public sealed class Space
     }
     public void Pin(BrowserTab tab)
     {
-        if (tab.Private || !Tabs.Remove(tab))
+        if (tab.Local || tab.Private || !Tabs.Remove(tab))
             return;
         tab.Pinned = !tab.Pinned;
         Tabs.Insert(Tabs.TakeWhile(t => t.Pinned).Count(), tab);
@@ -185,6 +187,7 @@ public sealed class Session
         get; set;
     }
     public bool PrivateByDefault { get; set; } = true;
+    public bool AskDownloadFolder { get; set; }
     public bool TextFirst
     {
         get; set;
@@ -244,7 +247,7 @@ public sealed class Session
     private static bool Valid(Link l) => l != null && l.Title != null && Navigation.Web(l.Url);
     public void Record(BrowserTab t)
     {
-        if (!Remember || t.Private || !Navigation.Web(t.Url))
+        if (!Remember || t.Local || t.Private || !Navigation.Web(t.Url))
             return;
         History.RemoveAll(l => l.Url == t.Url);
         History.Insert(0, new(Navigation.Clean(t.Label), t.Url, DateTimeOffset.Now));
@@ -253,7 +256,7 @@ public sealed class Session
     }
     public void ToggleBookmark(BrowserTab t)
     {
-        if (!Navigation.Web(t.Url))
+        if (t.Local || !Navigation.Web(t.Url))
             return;
         if (Bookmarks.RemoveAll(b => b.Url == t.Url) == 0)
             Bookmarks.Insert(0, new(Navigation.Clean(t.Label), t.Url, DateTimeOffset.Now));
@@ -294,7 +297,7 @@ public sealed class Session
         safe.Spaces = [];
         foreach (var s in Spaces)
         {
-            var tabs = s.Tabs.Where(t => !t.Private && (Restore && !PrivateByDefault || t.Pinned)).ToList();
+            var tabs = s.Tabs.Where(t => !t.Local && !t.Private && (Restore && !PrivateByDefault || t.Pinned)).ToList();
             var paneIds = s.Panes.Where(id => tabs.Any(t => t.Id == id)).ToList();
             var a = tabs.Exists(t => t.Id == s.Active) ? s.Active : paneIds.FirstOrDefault();
             safe.Spaces.Add(new Space { Name = s.Name, Tint = s.Tint, Tabs = tabs, Active = a, Panes = paneIds, Widths = s.Widths });

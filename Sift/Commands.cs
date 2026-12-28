@@ -24,6 +24,7 @@ internal sealed partial class BrowserWindow
         Bind(Key.B, ctrl | alt, ShowHaramBlur, "HaramBlur");
         Bind(Key.P, ctrl | shift, OpenPasswords, "Open iCloud Passwords");
         Bind(Key.T, ctrl, () => NewTab(), "New tab");
+        Bind(Key.O, ctrl, ChooseFiles, "Open files");
         Bind(Key.N, ctrl, () => NewTab("", false), "Regular tab with profile sign-ins");
         Bind(Key.N, ctrl | shift, () => NewTab("", true), "New private tab");
         Bind(Key.W, ctrl, () => CloseTab(Current), "Close tab");
@@ -54,7 +55,7 @@ internal sealed partial class BrowserWindow
                 Dismiss();
             else if (full)
                 ToggleFull();
-            else if (pages.GetValueOrDefault(Current.Id)?.Loading == true)
+            else if (!Current.Local && pages.GetValueOrDefault(Current.Id)?.Loading == true)
                 Reload();
         });
         for (int i = 1; i <= 9; i++)

@@ -212,6 +212,8 @@ internal sealed partial class BrowserWindow
     {
         var p = pages.GetValueOrDefault(t.Id);
         var size = small ? 18 : 16;
+        if (t.Local)
+            return Icon(FileGlyph(t.LocalPath!), 14, Muted);
         if (t.Private)
             return Icon("\uE72E", 13, Muted);
         if (p?.Sleeping == true)
@@ -273,22 +275,28 @@ internal sealed partial class BrowserWindow
         b.AllowDrop = true;
         b.DragStarting += (_, e) => { dragged = t; e.Data.RequestedOperation = DataPackageOperation.Move; e.Data.SetText("Sift tab"); };
         b.DragOver += (_, e) => { if (dragged != null && dragged.Pinned == t.Pinned) e.AcceptedOperation = DataPackageOperation.Move; };
-        b.Drop += (_, e) => { if (dragged != null) { Here.Reorder(dragged, t); dragged = null; Changed(); } e.Handled = true; };
+        b.Drop += (_, e) => { if (dragged != null) { Here.Reorder(dragged, t); dragged = null; Changed(); e.Handled = true; } };
         b.DropCompleted += (_, _) => dragged = null;
         return row;
     }
     void TabMenu(Button b, BrowserTab t)
     {
         MenuFlyout menu = new();
-        if (!t.Private)
+        if (!t.Private && !t.Local)
             menu.Option(t.Pinned ? "Unpin tab" : "Pin tab", () => { Here.Pin(t); Changed(); }, "\uE718");
-        menu.Option("Duplicate", () => NewTab(t.Url, t.Private), "\uE8C8");
+        if (t.LocalPath is string path)
+        {
+            menu.Option("Show in folder", () => RevealFile(path), "\uE838");
+            menu.Option("Duplicate", () => OpenFiles([path], t.Private), "\uE8C8");
+        }
+        else
+            menu.Option("Duplicate", () => NewTab(t.Url, t.Private), "\uE8C8");
         menu.Option(t.Muted ? "Unmute tab" : "Mute tab", () => Mute(t), t.Muted ? "\uE767" : "\uE74F");
         if (t != Current && !Here.Panes.Contains(t.Id))
             menu.Option("Open beside current page", () => AddPane(t), "\uE8A9", Here.Panes.Count < 4);
         if (Here.Panes.Contains(t.Id))
             menu.Option("Show only this tab", () => { Here.Single(); Select(t); });
-        if (!t.IsBlank)
+        if (!t.IsBlank && !t.Local)
         {
             menu.Option("Copy address", () => CopyText(t.Url), "\uE8C8");
             menu.Option(t.KeepAwake ? "Allow sleep" : "Keep awake", () => { t.KeepAwake = !t.KeepAwake; if (t.KeepAwake && pages.TryGetValue(t.Id, out var page)) Wake(page); Dirty(); });
@@ -391,6 +399,8 @@ internal sealed partial class BrowserWindow
         }
         m.Option("New regular tab    Ctrl+N", () => NewTab("", false), "\uE77B");
         m.Option("New private tab    Ctrl+Shift+N", () => NewTab("", true), "\uE72E");
+        m.Option("Open files    Ctrl+O", ChooseFiles, "\uE8E5");
+        m.Option("Downloads    Ctrl+J", () => ShowPanel("Downloads"), "\uE896");
         m.Option("Profiles    Ctrl+Shift+M", ShowProfiles, "\uE77B");
         m.Divider();
         Group("Tabs and layout", "\uE8A9", group =>
@@ -407,9 +417,8 @@ internal sealed partial class BrowserWindow
         {
             group.Option("Bookmarks    Ctrl+Shift+B", () => ShowPanel("Bookmarks"), "\uE734");
             group.Option("History    Ctrl+H", () => ShowPanel("History"), "\uE81C");
-            group.Option("Downloads    Ctrl+J", () => ShowPanel("Downloads"), "\uE896");
         });
-        if (!Current.IsBlank)
+        if (!Current.IsBlank && !Current.Local)
         {
             m.Option(state.Bookmarks.Any(x => x.Url == Current.Url) ? "Remove bookmark    Ctrl+D" : "Bookmark page    Ctrl+D", ToggleBookmark, "\uE734");
             m.Option("Reading mode    Ctrl+Shift+R", () => ToggleReader(Current), "\uE736");
@@ -423,7 +432,7 @@ internal sealed partial class BrowserWindow
         m.Option("iCloud Passwords    Ctrl+Shift+P", OpenPasswords, "\uE72E");
         m.Divider();
         m.Option("Settings    Ctrl+,", () => ShowPanel("Settings"), "\uE713");
-        m.Option("Check for updates", ShowUpdates, "\uE895");
+        m.Option("Check for updates", OpenUpdates, "\uE895");
         return m;
     }
     void CopyText(string text)

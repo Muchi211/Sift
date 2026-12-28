@@ -4,6 +4,7 @@ internal sealed partial class BrowserWindow
 {
     void ShowPanel(string type)
     {
+        if (type == "Downloads") { ShowDownloads(); return; }
         var panel = GridOf(null, [Auto, Auto, Star()]);
         var top = GridOf([Star(), Auto]);
         top.Padding = new(20, 14, 13, 10);
@@ -34,38 +35,12 @@ internal sealed partial class BrowserWindow
             return;
         }
         panel.Add(search, 0, 1);
-        bool history = type == "History", files = type == "Downloads";
+        bool history = type == "History";
         int take = 50;
         void List()
         {
             content.Children.Clear();
             bool Match(string s) => s.Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase);
-            if (files)
-            {
-                foreach (var op in downloads)
-                {
-                    var label = Path.GetFileName(op.ResultFilePath);
-                    if (!Match(label))
-                        continue;
-                    var download = Stack(5);
-                    download.Children.Add(Text(label, 14, Ink, true));
-                    download.Children.Add(Text($"{op.State}   ·   {op.BytesReceived / 1024d / 1024d:F1} MB   ·   {Navigation.Authority(op.Uri)}", 12, Muted));
-                    if (op.State == CoreWebView2DownloadState.InProgress)
-                    {
-                        var actions = Stack(8, true);
-                        actions.Children.Add(LabelButton(op.CanResume ? "Resume" : "Pause", () => { if (op.CanResume) op.Resume(); else op.Pause(); List(); }));
-                        actions.Children.Add(LabelButton("Cancel", () => { op.Cancel(); List(); }));
-                        download.Children.Add(actions);
-                    }
-                    content.Children.Add(download);
-                    content.Children.Add(Rule());
-                }
-                if (content.Children.Count == 0)
-                    content.Children.Add(Prose("No downloads in this session. Files you save stay in your chosen download folder."));
-                if (pages.GetValueOrDefault(Current.Id)?.Core is { } c)
-                    content.Children.Add(LabelButton("Open page downloads", () => { Dismiss(); c.OpenDefaultDownloadDialog(); }));
-                return;
-            }
             var collection = history ? state.History : state.Bookmarks;
             var links = collection.Where(l => Match(l.Title) || Match(l.Url)).ToList();
             if (links.Count == 0)
@@ -147,7 +122,7 @@ internal sealed partial class BrowserWindow
         }
         Group("General");
         content.Children.Add(RowLink("\uE77B", "Profiles", Navigation.Clean(Profile.Name, 12), ShowProfiles));
-        content.Children.Add(RowLink("\uE895", "Check for updates", InstalledVersion.ToString(), ShowUpdates));
+        content.Children.Add(RowLink("\uE895", "Check for updates", InstalledVersion.ToString(), OpenUpdates));
         content.Children.Add(RowLink("\uE774", "Connection check", "", ConnectionPanel));
         Pick("Search engine", Navigation.Engines.Keys.ToArray(), state.Engine, v => { state.Engine = v; RefreshBlanks(); });
         Switch("Open new tabs in text view", state.TextFirst, v => { state.TextFirst = v; RefreshBlanks(); });
@@ -180,6 +155,10 @@ internal sealed partial class BrowserWindow
                     Wake(p);
         });
         content.Children.Add(Prose("Pinned pages, active downloads and tabs playing audio stay awake.", 12));
+        Group("Downloads");
+        Switch("Ask where to save each download", state.AskDownloadFolder, v => state.AskDownloadFolder = v);
+        content.Children.Add(RowLink("\uE896", "Downloads", "Ctrl+J", ShowDownloads));
+        content.Children.Add(Prose("Downloads are listed for this session. Clearing the list leaves your files on disk.", 12));
         Group("Audio and passwords");
         content.Children.Add(RowLink("\uE767", "NoMusic", "Ctrl+Alt+F", ShowNoMusic));
         content.Children.Add(RowLink("\uE890", "HaramBlur", "Ctrl+Alt+B", ShowHaramBlur));
@@ -221,7 +200,7 @@ internal sealed partial class BrowserWindow
         Group("Sift for Windows");
         content.Children.Add(RowLink("\uE765", "Keyboard shortcuts", "", () => ShowPanel("Shortcuts")));
         content.Children.Add(RowLink("\uE946", "Privacy and licenses", "", ShowNotices));
-        content.Children.Add(Prose("Preview 0.2   ·   Independent Windows adaptation of Search by Office Commun. Built with WinUI 3 and Microsoft Edge WebView2.", 12));
+        content.Children.Add(Prose("Preview 0.3   ·   Independent Windows adaptation of Search by Office Commun. Built with WinUI 3 and Microsoft Edge WebView2.", 12));
         content.Children.Add(Prose("Sessions and preferences stay in your Windows profile. Sift has no analytics or cloud sync. The embedded browser and websites have their own data policies.", 12));
         if (pages.GetValueOrDefault(Current.Id)?.Core is { } c)
             content.Children.Add(Prose("WebView2 " + c.Environment.BrowserVersionString, 12));
@@ -282,7 +261,7 @@ internal sealed partial class BrowserWindow
                         CoreWebView2BrowsingDataKinds.DownloadHistory);
                     if (quitting)
                         return;
-                    downloads.RemoveAll(op => op.State != CoreWebView2DownloadState.InProgress);
+                    ClearFinished(false);
                     status.Foreground = Good;
                     status.Text = "WebView2 cleared this profile's website data.";
                 }
@@ -314,6 +293,7 @@ internal sealed partial class BrowserWindow
     void ClearActivity()
     {
         state.ClearActivity();
+        ClearFinished(false);
         closed.Clear();
         Save(true);
         RefreshBlanks();

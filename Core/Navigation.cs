@@ -47,7 +47,7 @@ public static partial class Navigation
     public static string? Resolve(string typed, string engine = "Google")
     {
         var text = typed.Trim();
-        if (text.Length is 0 or > 32768 || text.Any(c => IsBidiControl(c) || char.IsControl(c)))
+        if (text.Length is 0 or > 32768 || text.Any(c => IsBidiControl(c) || char.IsControl(c)) || LocalFiles.LooksLikePath(text))
             return null;
         if (text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
             return Web(text) ? new Uri(text).AbsoluteUri : null;

@@ -13,6 +13,8 @@ var dir = Path.Combine(Path.GetTempPath(), "SiftTests", Guid.NewGuid().ToString(
 var store = new SessionStore(dir);
 try
 {
+    FileChecks.Run(dir, Check);
+    await TransferChecks.Run(dir, Check, args.Contains("--network"));
     if (Array.IndexOf(args, "--update") is int index && index >= 0)
         UpdateChecks.Run(args[index + 1], dir, Check);
     Check("Private release version", SiftUpdate.FromReleasePage(SiftUpdate.Repo + "/releases/tag/v1.2.3") == new Version(1, 2, 3));
