@@ -28,6 +28,7 @@ internal sealed partial class BrowserWindow
         }
         try
         {
+            Verify("Microsoft component terms are bundled for offline review", App.ComponentTerms().Length > 10000);
             Verify("WinUI window attached", root.IsLoaded && root.ActualHeight > 0 && root.ActualWidth > 0);
             App.TraceCheck($"Root {root.ActualWidth} x {root.ActualHeight}");
             state.PrivateByDefault = true;
@@ -246,7 +247,28 @@ internal sealed partial class BrowserWindow
                     }
                     else
                         Verify("Second WebView initialized", false);
+                    // Synthetic session marker in the disposable self-test profile only.
+                    if (c != null)
+                    {
+                        var marker = c.CookieManager.CreateCookie("sift-profile-test", "regular", "sift-test.invalid", "/");
+                        c.CookieManager.AddOrUpdateCookie(marker);
+                    }
                     CloseTab(another);
+                    await Task.Delay(650);
+                    var reopened = Here.Add("https://example.com/");
+                    Rebuild();
+                    await Until(() => !pages[reopened.Id].Loading, 25);
+                    if (pages[reopened.Id].Core is { } again && otherPage.Core is { } secondCore)
+                    {
+                        const string fakeSite = "https://sift-test.invalid/";
+                        var own = await again.CookieManager.GetCookiesAsync(fakeSite);
+                        var separate = await secondCore.CookieManager.GetCookiesAsync(fakeSite);
+                        Verify("Session marker survives closing and reopening a regular tab", own.Any(k => k.Name == "sift-profile-test" && k.Value == "regular"));
+                        Verify("Other profile never gets the session marker", separate.All(k => k.Name != "sift-profile-test"));
+                        again.CookieManager.DeleteCookiesWithDomainAndPath("sift-profile-test", "sift-test.invalid", "/");
+                    }
+                    else Verify("Reopened regular profile is available", false);
+                    CloseTab(reopened);
                 }
                 await alternate.ReadNetwork(otherPage, "https://www.iana.org/help/example-domains", false);
                 Verify("Separate live reader in second window", otherPage.Article != null && otherPage.Tab.Url != initial.Url);
@@ -285,31 +307,23 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && checkingRelease == null && updateDownload == null && readyVersion == null && InstalledVersion == new Version(0, 3, 0));
-            using (var sample = new PageState(new BrowserTab { Url = SiftUpdate.Latest }, Ground))
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 3, 0));
             {
-                checkingRelease = sample.Tab;
-                ReleasePage(sample, 404);
-                Verify("Private release prompts for GitHub sign-in", needsGitHubLogin && githubVersion == null && checkingRelease == null);
-                checkingRelease = sample.Tab;
-                sample.Tab.Url = SiftUpdate.SignIn;
-                ReleasePage(sample, 200);
-                Verify("Sign-in stays in the requesting tab", checkingRelease == sample.Tab);
-                sample.Tab.Url = SiftUpdate.Repo + "/releases/tag/v0.3.0";
-                ReleasePage(sample, 200);
-                Verify("Release check identifies the installed version", githubVersion == InstalledVersion && !needsGitHubLogin);
-                sample.Tab.Url = SiftUpdate.Repo + "/releases/tag/v0.3.1";
-                checkingRelease = sample.Tab;
-                ReleasePage(sample, 200);
+                var originalTab = Current;
+                NoteRelease(InstalledVersion);
+                Verify("Release check identifies the installed version", githubVersion == InstalledVersion && updateNote.Contains("up to date"));
+                NoteRelease(new Version(0, 3, 1));
                 ShowUpdates();
-                Verify("New release offered inside Sift", githubVersion > InstalledVersion && overlay == "Updates" && readyVersion == null);
+                Verify("Public release offered without navigating a tab", githubVersion > InstalledVersion && overlay == "Updates" && readyVersion == null && Current == originalTab);
                 pendingVersion = githubVersion;
-                updateDownload = sample.Tab;
+                updateReceived = 1000;
+                updateTotal = 2000;
                 ShowUpdates();
-                UpdateTabClosed(Current);
-                Verify("Unrelated tab does not cancel the update", pendingVersion != null && updateProgress != null);
-                UpdateTabClosed(sample.Tab);
-                Verify("Closing the download tab cancels the update", pendingVersion == null && updateDownload == null);
+                Verify("Update progress reflects bytes received", transferMeter?.Value == 50);
+                Dismiss();
+                Verify("Closing the panel leaves transfer running", pendingVersion != null);
+                StopUpdateDownload();
+                Verify("Cancellation clears download state", pendingVersion == null && updateRequest == null && transferMeter == null);
                 githubVersion = null;
                 updateNote = "";
                 var args = Environment.GetCommandLineArgs();
@@ -317,9 +331,9 @@ internal sealed partial class BrowserWindow
                 if (at >= 0 && at + 1 < args.Length)
                 {
                     Dismiss();
-                    await VerifyPackage(args[at + 1], InstalledVersion, sample.Tab);
+                    await VerifyPackage(args[at + 1], InstalledVersion);
                     Verify("Verified background ZIP leaves current tab in place", overlay == null && readyVersion == null && updateNote.Contains("already have"));
-                    await VerifyPackage(args[at + 1], new Version(0, 3, 1), sample.Tab);
+                    await VerifyPackage(args[at + 1], new Version(0, 3, 1));
                     Verify("Reject ZIP version different from selected release", readyVersion == null && updateNote.Contains("could not be verified"));
                 }
             }

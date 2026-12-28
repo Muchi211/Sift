@@ -1,6 +1,12 @@
 # Sift for Windows
 
-Sift 0.3.0 is an independent, private Windows preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. The supplied Windows source is in this ZIP.
+Sift 0.3.0 is an independent Windows browser preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. [Download the latest release](https://github.com/Muchi211/Sift/releases/latest). No account is needed.
+
+The setup ZIP contains the per-user Windows installer. Close Sift, extract the files, run the MSI and open Sift from Start. The portable version runs from its own extracted folder. Windows binaries are unsigned. The app separately verifies its update packages.
+
+**Windows components.** To download, use or distribute the bundled Microsoft Windows App SDK components, you must agree to the [Microsoft terms](Notices/WinAppSDK-License.txt). If you do not agree, do not download or use the packaged runtime. Other components retain their own licenses. No separate license to redistribute newly written Sift code is implied by public access.
+
+**Website sign-ins.** Regular tabs are the default. They use the same local website profile after a tab closes. Persistent cookies can survive browser restarts until the site expires or revokes them. Sift never copies temporary cookies into permanent storage. Press Ctrl+Shift+N for a private tab. Sift history and tab restore start off.
 
 Read [Start-here.txt](Start-here.txt) for the controls, storage locations and current limitations. Treat the preview as experimental. WebView2 was detected on the build machine, but its page controller returned `0x8000FFFF` during isolated tests. The separate text reader did search the live web and open public pages. Full browsing, WebView2 site data isolation and extension execution need validation in a normal Windows desktop session.
 
@@ -12,9 +18,9 @@ The initial view contains a single field and vertical tabs. Use Ctrl+L for an ad
 
 ## Updating from Sift
 
-Open **⋯ → Check for updates**. The check and progress stay in the panel. Only authentication requires a regular GitHub tab with access to the private project. Choose **Download Sift** and then **Install and restart**. The per-user Windows installer updates the installed copy and reopens it. Existing 0.2.x builds use **Check GitHub** and **Close Sift and install**. The 0.1.0 build needs a one-time MSI upgrade.
+Open **⋯ → Check for updates**. The check and progress stay in the panel. The public update client uses HTTPS without GitHub credentials, browser cookies or a running WebView. Choose **Download Sift** and then **Install and restart**. The per-user Windows installer updates the installed copy and reopens it. Existing 0.2.x builds use **Check GitHub** and **Close Sift and install**. The 0.1.0 build needs a one-time MSI upgrade.
 
-The private channel requires a stable release tagged vMAJOR.MINOR.PATCH with a matching Sift-Setup-MAJOR.MINOR.PATCH-x64.zip. The client verifies its signature, size, version and SHA-256 before staging a new MSI. The small restart helper is compiled with the Windows .NET Framework C# compiler and embedded in the app. It waits for the old process to exit, checks the signed installer digest again, then starts Windows Setup and reopens the installed copy. The portable folder stays unchanged. The local ZIP option works offline.
+The public channel requires a stable release tagged vMAJOR.MINOR.PATCH with a matching Sift-Setup-MAJOR.MINOR.PATCH-x64.zip. The client verifies its signature, size, version and SHA-256 before staging a new MSI. The small restart helper is compiled with the Windows .NET Framework C# compiler and embedded in the app. It waits for the old process to exit, checks the signed installer digest again, then starts Windows Setup and reopens the installed copy. The portable folder stays unchanged. The local ZIP option works offline.
 
 ## Files and downloads
 
@@ -22,7 +28,7 @@ The private channel requires a stable release tagged vMAJOR.MINOR.PATCH with a m
 
 **Ctrl+J** opens a searchable download manager. WebView2 handles site downloads and their normal safety checks. Private and regular lists are separate and kept in memory. Users can pause, resume supported downloads, cancel, open a supported file in Sift or show it in Explorer. A separate public HTTPS link option streams supported file types to disk without cookies, marks them as Internet downloads and avoids overwriting existing files. It is also available on supported links in text view. See Start-here.txt for file types and limits.
 
-The distribution contains an update verification key. The Windows account's protected signing key stays outside the source archive. Use Packaging/SignUpdate.ps1 with the same local key and MSI for later releases, then include Sift-update.json and Sift-Windows-x64.msi at the ZIP root. The metadata signature is separate from Windows Authenticode. An independent fork needs a new key pair and a new initial installation. Test a finished setup ZIP with `dotnet run --project Checks -c Release -- --update <zip-path>`. The checks stage the MSI in a temporary directory and never run it.
+The distribution contains a public update verification key. The Windows account's protected signing key stays outside the source archive. Use Packaging/SignUpdate.ps1 with the same local key and MSI for later releases, then include Sift-update.json and Sift-Windows-x64.msi at the ZIP root. The metadata signature is separate from Windows Authenticode. An independent fork needs a new key pair and a new initial installation. Test a finished setup ZIP with `dotnet run --project Checks -c Release -- --update <zip-path>`. The checks stage the MSI in a temporary directory and never run it.
 
 **Ctrl+Shift+P** opens the installed Apple iCloud Passwords app. Apple handles authentication and access. This is a manual handoff. The browser never requests Apple credentials or reads passwords from the app. [Apple's Windows guide](https://support.apple.com/guide/icloud-windows/icw2babf5e03/icloud) explains the supported autofill extensions.
 
@@ -67,6 +73,8 @@ Use `-LiveChecks` with the build script to run those checks as part of a build. 
 
 For the deterministic YouTube tests, run `node Checks/Media.mjs`. To run the local audio tests too, supply the directory containing NoMusic's verified assets as its first argument. The tests use Node.js 22 or later, a simulated player, pinned worklet code and generated non-musical noise. They never open audio hardware, play a recording or fetch media. These checks are distinct from live YouTube playback.
 
+Use `dotnet run --project Checks -c Release -- --live-release` to test the latest published public update without an account. This verifies and stages it in a temporary directory without installation.
+
 The optional Windows self-test below opens off-screen windows with synthetic profiles. It saves its own results, layouts and disposable profile files under `Sift-Diagnostics` beside the executable. Run it only on an extracted test copy. It uses the public examples, DuckDuckGo, IANA and W3C and does not sign in anywhere. The exit codes are 0 for success, 1 for failed assertions and 2 for unavailable WebView2 checks. Read the final count in the log as well.
 
 ```powershell
@@ -101,4 +109,4 @@ Profiles separate browser state for one Windows user. They offer no password loc
 - [Classic uBlock Origin 1.78.2](https://github.com/gorhill/uBlock/releases/tag/1.78.2) uses Manifest V2. Current consumer Edge has [retired Manifest V2](https://learn.microsoft.com/microsoft-edge/extensions-chromium/developer-guide/manifest-v3). Runtime rejection is possible.
 - [uBlock Origin Lite 2026.1223.54](https://github.com/uBlockOrigin/uBOL-home/releases/tag/2026.1223.54) is the developers' separate Manifest V3 release. The user must select it explicitly. Sift never switches editions automatically.
 
-See [Sift's notices](Notices/Sift.txt) for the precise upstream revision, privacy details, extension source links and third-party terms. Search's [MIT license](LICENSE-Search.txt) is preserved. This build uses a distinct name and original icon, in line with [the upstream project's guidance](https://github.com/driceroland/Search#license). No extension archive, private profile or original Search branding is included. This is a personal preview with no legal certification, public launch or trademark clearance.
+See [Sift's notices](Notices/Sift.txt) for the precise upstream revision, privacy details, extension source links and third-party terms. Search's [MIT license](LICENSE-Search.txt) is preserved. This build uses a distinct name and original icon, in line with [the upstream project's guidance](https://github.com/driceroland/Search#license). No extension archive, private profile or original Search branding is included. This preview has no legal certification or trademark clearance.

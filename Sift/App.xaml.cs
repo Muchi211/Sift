@@ -56,7 +56,10 @@ public partial class App : Application
             else
                 TraceCheck("START native WinUI checks");
             Profiles = new ProfileBook(Testing ? Path.Combine(Root, "Run-" + Guid.NewGuid().ToString("N")) : Root);
-            OpenProfile(Profiles.Default.Id, true);
+            if (Testing || TermsAccepted())
+                OpenProfile(Profiles.Default.Id, true);
+            else
+                ShowComponentTerms();
         }
         catch (Exception e)
         {
@@ -79,6 +82,50 @@ public partial class App : Application
             window.Activate();
         }
     }
+    static string ConsentFile => Path.Combine(Root, "windows-components.accepted");
+    internal static string ComponentTerms() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Notices", "WinAppSDK-License.txt"));
+    static string TermsVersion() => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(ComponentTerms())));
+    static bool TermsAccepted() => File.Exists(ConsentFile) && File.ReadAllText(ConsentFile) == TermsVersion();
+    void ShowComponentTerms()
+    {
+        var terms = ComponentTerms();
+        var version = TermsVersion();
+        var welcome = new Window { Title = "Sift for Windows" };
+        window = welcome;
+        welcome.AppWindow.Resize(new Windows.Graphics.SizeInt32(740, 610));
+        var panel = GridOf(null, [Auto, Auto, Star(), Auto]);
+        panel.Padding = new(28, 20, 28, 24);
+        panel.RowSpacing = 14;
+        panel.Add(new TextBlock { Text = "Welcome to Sift", FontSize = 25, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        var prompt = panel.Add(new TextBlock
+        {
+            Text = "No account is needed. To use the Microsoft Windows App SDK components included in Sift, review and agree to the Microsoft terms below. Other components keep their own licenses.",
+            FontSize = 14, TextWrapping = TextWrapping.Wrap
+        }, 0, 1);
+        var text = new TextBlock { Text = terms, FontSize = 13, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap, Margin = new(4, 0, 12, 0) };
+        panel.Add(Scroller(text), 0, 2);
+        var actions = panel.Add(Stack(12, true), 0, 3);
+        actions.HorizontalAlignment = H.Right;
+        var decline = new Button { Content = "Exit" };
+        var accept = new Button { Content = "I agree and open Sift" };
+        actions.Children.Add(decline);
+        actions.Children.Add(accept);
+        decline.Click += (_, _) => welcome.Close();
+        accept.Click += (_, _) =>
+        {
+            try
+            {
+                File.WriteAllText(ConsentFile, version);
+                OpenProfile(Profiles.Default.Id, true);
+                welcome.Close();
+                window = null;
+            }
+            catch { prompt.Text = "Sift could not save your choice or open your profile. Check your local storage and try again."; }
+        };
+        welcome.Content = panel;
+        welcome.Activate();
+    }
+
     internal bool IsOpen(Guid id) => windows.ContainsKey(id);
     internal BrowserWindow OpenProfile(Guid id, bool runFirstCheck = false)
     {

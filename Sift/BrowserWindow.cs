@@ -187,6 +187,11 @@ internal sealed partial class BrowserWindow : Window
             _ = Task.Run(() => Shield.Size);
         if (Current.IsBlank)
             DispatcherQueue.TryEnqueue(() => { if (Current.IsBlank && overlay == null) ShowAddress(); });
+        if (state.ChangedToRegular)
+        {
+            Notify("Regular tabs now keep site sign-ins. Ctrl+Shift+N opens a private tab.");
+            Dirty();
+        }
         if (store.Recovered)
             Notify("The previous session was damaged. Sift recovered the last readable copy.");
         if (runChecks)
@@ -377,7 +382,6 @@ internal sealed partial class BrowserWindow : Window
     }
     void CloseTab(BrowserTab tab)
     {
-        UpdateTabClosed(tab);
         var g = state.Spaces.FirstOrDefault(s => s.Tabs.Contains(tab));
         if (g == null)
             return;

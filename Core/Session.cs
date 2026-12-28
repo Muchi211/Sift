@@ -186,7 +186,17 @@ public sealed class Session
     {
         get; set;
     }
-    public bool PrivateByDefault { get; set; } = true;
+    public bool PrivateByDefault { get; set; }
+    public int ProfileDefaultsVersion { get; set; }
+    [JsonIgnore] public bool ChangedToRegular { get; private set; }
+    public void ApplySavedProfileDefaults()
+    {
+        // Only the old preview default migrates. Later explicit choices survive restarts.
+        if (ProfileDefaultsVersion != 0) return;
+        ChangedToRegular = PrivateByDefault;
+        PrivateByDefault = false;
+        ProfileDefaultsVersion = 1;
+    }
     public bool AskDownloadFolder { get; set; }
     public bool TextFirst
     {
@@ -223,6 +233,7 @@ public sealed class Session
                 }
             s.Normalize();
         }
+        ProfileDefaultsVersion = Math.Max(ProfileDefaultsVersion, 1);
         // Apply the requested Google preference once, then respect future edits.
         if (SearchPreferencesVersion < 2 && Theme == "System")
             Theme = "Light";
@@ -321,6 +332,7 @@ public sealed class SessionStore(string root)
             try
             {
                 var s = JsonSerializer.Deserialize<Session>(File.ReadAllBytes(f)) ?? throw new JsonException();
+                s.ApplySavedProfileDefaults();
                 s.Normalize();
                 return s;
             }

@@ -176,7 +176,7 @@ internal sealed partial class BrowserWindow
             DispatcherQueue.TryEnqueue(() => { if (overlay == "Settings") ShowPanel("Settings"); });
             Notify(v ? "New tabs will be private. Existing tabs stay as they are." : "New tabs will use this profile's normal sign-ins.");
         });
-        content.Children.Add(Prose("Ctrl+N opens a regular tab with this profile's sign-ins. Ctrl+Shift+N opens a private tab. Bookmarks, pins and downloads stay on this PC.", 12));
+        content.Children.Add(Prose("Regular tabs remember website sign-ins in this profile. Sites can expire their own sessions. Ctrl+Shift+N opens a private tab. Bookmarks, pins and downloads stay on this PC.", 12));
         content.Children.Add(RowLink("\uE74D", "Clear browsing data", "", DataPanel));
         Switch("Strict tracking prevention", state.StrictTracking, v =>
         {

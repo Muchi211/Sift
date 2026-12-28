@@ -1,11 +1,11 @@
 Sift for Windows 0.3.0
-Private preview • December 2026
+Public preview • December 2026
 
 Sift is an independent Windows adaptation of Search by Office Commun. The name and icon in this preview are separate from the original app. Office Commun, Microsoft and the uBlock Origin contributors have not endorsed this preview.
 
 Data on this PC
 
-New tabs start in private mode. Within each profile, private pages share a temporary WebView2 session. Close all private pages in the profile to end that session. The app refuses to load a requested private page in a regular session if the runtime cannot create a private controller.
+Regular tabs are the default so a website can keep you signed in after you close the tab. This changes the earlier preview default once. Persistent cookies can remain across restarts until the website expires them, you sign out or you clear website data. A site's temporary login can end when Sift closes. Sift does not turn temporary cookies into permanent cookies. Press Ctrl+Shift+N for a private tab. Within each profile, private pages share a temporary WebView2 session. Close all private pages in the profile to end that session. The app refuses to load a requested private page in a regular session if the runtime cannot create a private controller.
 
 Ctrl+N opens a regular tab. Its site data can include cookies, history, local storage and cache kept by WebView2. Sift's own history, recent shortcuts and tab restore are off by default. Website permission requests are blocked by default. Sift disables automatic Windows sign-in, general autofill and password saving in its WebView2 controls.
 
@@ -20,7 +20,7 @@ https://privacy.microsoft.com/privacystatement
 
 Updates
 
-Check for updates uses a short-lived WebView2 control in your regular profile to check the private GitHub release. GitHub receives this request only when requested by the user. Sign-in, if needed, opens in a regular tab. Sift does not store a separate token. The profile may retain GitHub cookies. Downloads and staged installers use fresh folders under %LOCALAPPDATA%\SiftBrowser\Updates. The app checks the release signature, version, size and SHA-256 before and after you choose to install. A small helper runs Windows Setup for the current user after Sift closes, then opens the installed copy. The update signature is separate from Windows Authenticode. The Windows installer and executable are unsigned.
+Check for updates requests the public Sift release from GitHub over HTTPS. It runs only on request and works without an account. It does not use website cookies, saved logins, API tokens or your browsing history. GitHub and its download servers can see your IP address and the requested release. Downloads and staged installers use fresh folders under %LOCALAPPDATA%\SiftBrowser\Updates. The app checks the release signature, version, size and SHA-256 before and after you choose to install. A small helper runs Windows Setup for the current user after Sift closes, then opens the installed copy. The update signature is separate from Windows Authenticode. The Windows installer and executable are unsigned.
 
 Local files and downloads
 
@@ -55,4 +55,4 @@ uBlock Origin Lite 2026.1223.54, Manifest V3
 https://github.com/uBlockOrigin/uBOL-home/releases/tag/2026.1223.54
 https://github.com/gorhill/uBlock/tree/7603773c4f6b9fa08850618275adb841941ecbeb
 
-This build is intended for local evaluation. Third-party components keep their respective license terms. Before distributing a build to others, review the terms, particularly section 3 of WinAppSDK-License.txt, and the proposed product name in the intended markets. This private preview includes no legal certification or trademark clearance.
+Use or distribution of the included Microsoft Windows App SDK components requires agreement to the bundled Microsoft terms in WinAppSDK-License.txt. Sift records a fingerprint of the accepted terms locally without an account. Third-party components keep their respective license terms. Before distributing a build to others, review the terms, particularly section 3 of WinAppSDK-License.txt, and the proposed product name in the intended markets. This preview includes no legal certification or trademark clearance.

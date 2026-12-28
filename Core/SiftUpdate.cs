@@ -11,7 +11,6 @@ public static class SiftUpdate
 {
     public const string Repo = "https://github.com/Muchi211/Sift";
     public const string Latest = Repo + "/releases/latest";
-    public const string SignIn = "https://github.com/login?return_to=https%3A%2F%2Fgithub.com%2FMuchi211%2FSift%2Freleases%2Flatest";
     const string RepositoryId = "1515055408";
     // Accept only the requested HTTPS release or GitHub's download for this repository.
     // A matching URL alone is never sufficient to run an installer.
@@ -33,9 +32,6 @@ public static class SiftUpdate
     }
     public static bool IsCheckPage(string url) =>
         url == Latest || FromReleasePage(url) != null;
-    public static bool IsGitHubLogin(string address)
-        => Uri.TryCreate(address, UriKind.Absolute, out var u) && u.Scheme == "https" && u.IsDefaultPort &&
-            u.Host == "github.com" && u.UserInfo == "" && u.AbsolutePath is "/login" or "/session";
     public const string Installer = "Sift-Windows-x64.msi";
     public const string Metadata = "Sift-update.json";
     const long Limit = 250L * 1024 * 1024;

@@ -5,144 +5,109 @@ namespace Sift;
 internal sealed partial class BrowserWindow
 {
     bool requestingVersion;
-    WebView2? releaseView;
     ProgressBar? transferMeter;
+    long updateReceived, updateTotal;
+    CancellationTokenSource? updateRequest;
 
     void RefreshTransfer()
     {
-        if (activeUpdate == null || transferMeter == null || updateProgress == null) return;
-        long total = activeUpdate.TotalBytesToReceive;
-        long received = activeUpdate.BytesReceived;
-        transferMeter.IsIndeterminate = total <= 0;
-        if (total > 0)
+        if (transferMeter == null || updateProgress == null) return;
+        transferMeter.IsIndeterminate = updateTotal <= 0;
+        if (updateTotal > 0)
         {
-            transferMeter.Value = Math.Clamp(100d * received / total, 0, 100);
-            updateProgress.Text = $"Downloading  ·  {LocalFiles.Size(received)} of {LocalFiles.Size(total)}  ·  {transferMeter.Value:0}%";
+            transferMeter.Value = Math.Clamp(100d * updateReceived / updateTotal, 0, 100);
+            updateProgress.Text = $"Downloading  ·  {LocalFiles.Size(updateReceived)} of {LocalFiles.Size(updateTotal)}  ·  {transferMeter.Value:0}%";
         }
-        else updateProgress.Text = TransferLabel(received);
+        else updateProgress.Text = TransferLabel(updateReceived);
     }
-
-    void CloseReleaseView()
+    void StopUpdateDownload()
     {
-        var view = releaseView;
-        releaseView = null;
-        if (view == null) return;
-        void TearDown()
-        {
-            try { root.Children.Remove(view); view.Close(); } catch { }
-        }
-        // Do not dispose a controller inside its own WebView2 event.
-        if (quitting || !DispatcherQueue.TryEnqueue(TearDown)) TearDown();
+        var request = updateRequest;
+        updateRequest = null;
+        request?.Cancel();
+        requestingVersion = false;
+        pendingVersion = null;
+        transferMeter = null;
+        updateProgress = null;
+        updateNote = "Download cancelled.";
+        if (quitting) ReleaseInternalZip();
+    }
+    void EndRequest(CancellationTokenSource request)
+    {
+        if (request != updateRequest) return;
+        updateRequest = null;
+        pendingVersion = null;
+        requestingVersion = false;
+        transferMeter = null;
+        updateProgress = null;
+    }
+    void NoteRelease(Version release)
+    {
+        githubVersion = release;
+        updateNote = release > InstalledVersion ? "Sift " + release + " is available." : "You’re up to date with the latest release.";
     }
 
-    // A short-lived controller uses the existing regular profile. Its cookies
-    // never leave WebView2. Only the sign-in step needs a visible browser tab.
     async Task RequestRelease(Version? target)
     {
-        if (quitting || App.Testing || requestingVersion || pendingVersion != null || verifyingUpdate || activeUpdate != null)
+        if (App.Testing || quitting || updateRequest != null || verifyingUpdate || launchingSetup)
             return;
-        CloseReleaseView();
-        checkingRelease = null;
-        needsGitHubLogin = false;
         ResetPackage();
-        int request = ++updateRequest;
-        bool check = target == null;
-        requestingVersion = check;
-        if (check) githubVersion = null;
-        var owner = new BrowserTab();
-        if (!check) updateDownload = owner;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        using var feed = new ReleaseFeed();
+        updateRequest = request;
+        requestingVersion = target == null;
+        if (requestingVersion) githubVersion = null;
         pendingVersion = target;
-        updateNote = check ? "Checking for updates…" : "Connecting to GitHub…";
+        updateReceived = updateTotal = 0;
+        updateNote = requestingVersion ? "Checking for updates…" : "Connecting to the release server…";
         ShowUpdates();
-        _ = WatchForDownload(request);
-        bool CurrentRequest() => request == updateRequest && !quitting;
-        void Finish(Version? release, int status, string? error = null)
-        {
-            if (!CurrentRequest()) return;
-            ++updateRequest;
-            requestingVersion = false;
-            pendingVersion = null;
-            updateDownload = null;
-            CloseReleaseView();
-            NoteRelease(release, status);
-            if (error != null && !needsGitHubLogin)
-                updateNote = error;
-            if (!quitting) DispatcherQueue.TryEnqueue(() =>
-            {
-                if (!quitting && request + 1 == updateRequest) StatusFor(null);
-            });
-        }
+        string? temporaryZip = null;
         try
         {
-            var env = await Engine().WaitAsync(TimeSpan.FromSeconds(20), lifetime.Token);
-            if (!CurrentRequest()) return;
-            var view = releaseView = new WebView2 { Height = 1, Width = 1, Opacity = 0, IsTabStop = false, IsHitTestVisible = false, AllowDrop = false };
-            root.Children.Insert(0, view);
-            await view.EnsureCoreWebView2Async(env, Controller(env, false)).AsTask().WaitAsync(TimeSpan.FromSeconds(20), lifetime.Token);
-            if (!CurrentRequest() || view != releaseView) return;
-            var core = view.CoreWebView2 ?? throw new InvalidOperationException();
-            if (core.Profile.IsInPrivateModeEnabled || !core.Profile.ProfileName.Equals("Profile_" + profileId.ToString("N"), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException();
-            core.Settings.IsScriptEnabled = false;
-            core.Settings.IsWebMessageEnabled = false;
-            core.Settings.AreHostObjectsAllowed = false;
-            core.Settings.AreDevToolsEnabled = false;
-            core.Settings.IsPasswordAutosaveEnabled = false;
-            core.Settings.IsGeneralAutofillEnabled = false;
-            core.Settings.AreDefaultScriptDialogsEnabled = false;
-            core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-            core.NewWindowRequested += (_, e) => e.Handled = true;
-            core.FrameNavigationStarting += (_, e) => e.Cancel = true;
-            core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
-            bool Allowed(string url) => check ? SiftUpdate.IsCheckPage(url) : SiftUpdate.IsReleaseAsset(url, target!);
-            core.NavigationStarting += (_, e) =>
+            if (target == null)
             {
-                if (!CurrentRequest() || view != releaseView)
+                var release = await feed.Latest(request.Token);
+                if (updateRequest != request || quitting) return;
+                NoteRelease(release);
+            }
+            else
+            {
+                string dir = Path.Combine(App.Root, "Updates", Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                temporaryZip = Path.Combine(dir, "Sift-Setup-" + target + "-x64.zip");
+                var progress = new Progress<(long Bytes, long Total)>(p =>
                 {
-                    e.Cancel = true;
-                    return;
-                }
-                if (Allowed(e.Uri)) return;
-                e.Cancel = true;
-                if (activeUpdate == null)
-                    Finish(null, SiftUpdate.IsGitHubLogin(e.Uri) ? 401 : 0, "The release redirected to an unexpected address.");
-            };
-            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
-            core.WebResourceRequested += (_, e) =>
-            {
-                if (!CurrentRequest() || !Allowed(e.Request.Uri))
-                    e.Response = env.CreateWebResourceResponse(null, 403, "Blocked", "Cache-Control: no-store");
-                else if (check)
-                    e.Request.Headers.SetHeader("Cache-Control", "no-cache");
-            };
-            core.DownloadStarting += (_, e) =>
-            {
-                if (!CurrentRequest() || view != releaseView || check || !BeginReleaseDownload(owner, e))
-                    e.Cancel = true;
-            };
-            core.NavigationCompleted += (_, e) =>
-            {
-                if (!CurrentRequest() || view != releaseView || activeUpdate != null) return;
-                int status = e.HttpStatusCode;
-                if (SiftUpdate.IsGitHubLogin(core.Source)) status = 401;
-                if (status >= 400 || check)
-                {
-                    var version = check && e.IsSuccess && status == 200 ? SiftUpdate.FromReleasePage(core.Source) : null;
-                    Finish(version, status, version != null ? null : "Could not check GitHub. Check your connection and try again.");
-                }
-                // Download navigation often completes with OperationCanceled. Its
-                // DownloadStarting event or the start timeout owns the result.
-            };
-            core.ProcessFailed += (_, _) =>
-            {
-                if (CurrentRequest() && view == releaseView)
-                    TransferStopped("The update connection closed. Please retry.");
-            };
-            core.Navigate(check ? SiftUpdate.Latest : SiftUpdate.Download(target!));
+                    if (request != updateRequest || quitting) return;
+                    (updateReceived, updateTotal) = p;
+                    if (overlay == "Updates") RefreshTransfer();
+                });
+                await feed.Download(target, temporaryZip, progress, request.Token);
+                if (updateRequest != request || quitting) return;
+                internalDownload = temporaryZip;
+                temporaryZip = null;
+                EndRequest(request);
+                await VerifyPackage(internalDownload, target);
+                return;
+            }
         }
         catch
         {
-            Finish(null, 0, "Could not start the update connection. Check WebView2 or choose the signed setup ZIP.");
+            if (updateRequest != request || quitting) return;
+            updateNote = target == null ? "Could not check the public release. Check your connection and try again." :
+                "Could not download the update. Check the connection and available disk space.";
+        }
+        finally
+        {
+            if (temporaryZip != null)
+            {
+                try { File.Delete(temporaryZip); Directory.Delete(Path.GetDirectoryName(temporaryZip)!, false); } catch { }
+            }
+            if (request == updateRequest)
+            {
+                EndRequest(request);
+                if (!quitting && overlay == "Updates") ShowUpdates();
+                else if (!quitting) Notify(updateNote + "  ·  Menu → Check for updates");
+            }
         }
     }
 

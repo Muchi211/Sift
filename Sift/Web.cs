@@ -111,8 +111,9 @@ internal sealed partial class BrowserWindow
             return;
         var core = view.CoreWebView2 ?? throw problem ?? new InvalidOperationException("WebView2 did not return a page.");
         p.Core = core;
-        if (p.Tab.Private && !core.Profile.IsInPrivateModeEnabled)
-            throw new InvalidOperationException("Private browsing could not be enabled.");
+        if (p.Tab.Private != core.Profile.IsInPrivateModeEnabled ||
+            !string.Equals(core.Profile.ProfileName, controller.ProfileName, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Could not open the requested website profile.");
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
         core.Settings.IsPasswordAutosaveEnabled = false;
@@ -128,7 +129,12 @@ internal sealed partial class BrowserWindow
         };
         SetTracking(core);
         if (!p.Tab.Private)
+        {
+            // Reuse the profile's idle about:blank controller. Closing the last website
+            // leaves session cookies available until this profile window closes.
+            _ = KeepRegularSession();
             ObserveExtensions(core.Profile);
+        }
         core.IsMuted = p.Tab.Muted;
         ApplyTheme(p);
         bool Live() => !quitting && !p.Disposed && p.View == view;
@@ -187,7 +193,6 @@ internal sealed partial class BrowserWindow
             {
                 if (e.HttpStatusCode < 400)
                 {
-                    ReleaseNavigationFailed(p);
                     ShowProblem(p, "The page did not load. " + e.WebErrorStatus);
                     Changed();
                     return;
@@ -198,7 +203,6 @@ internal sealed partial class BrowserWindow
             p.Tab.Title = Navigation.Clean(core.DocumentTitle);
             if (e.IsSuccess || e.HttpStatusCode >= 400)
             {
-                ReleasePage(p, e.HttpStatusCode);
                 state.Record(p.Tab);
                 if (Protects(p, Navigation.Host(p.Tab.Url)))
                     _ = HideSlots(p);
@@ -286,6 +290,12 @@ internal sealed partial class BrowserWindow
         if (state.MediaMask != 0)
             await SetMask(p, state.MediaMask, false);
     }
+    async Task KeepRegularSession()
+    {
+        if (extensionReady != null || quitting) return;
+        try { await ExtensionCore(); }
+        catch { App.TraceCheck("Could not keep the regular profile active between tabs."); }
+    }
     void SetTracking(CoreWebView2 core)
     {
         try
@@ -364,7 +374,6 @@ internal sealed partial class BrowserWindow
             App.TraceCheck("WebView2 initialization / navigation: " + e);
             p.CloseWeb();
             p.Loading = false;
-            ReleaseNavigationFailed(p);
             ShowProblem(p, $"WebView2 could not start (0x{e.HResult:X8}). Check that Microsoft Edge WebView2 Runtime is installed, then retry.");
             Changed();
         }

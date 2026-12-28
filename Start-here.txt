@@ -1,13 +1,15 @@
 Sift for Windows
-Private preview 0.3.0  |  x64  |  28 December 2026
+Public preview 0.3.0  |  x64  |  28 December 2026
 
 Start
+
+You do not need an account to use or update Sift. Review the Microsoft Windows App SDK component terms in Notices/WinAppSDK-License.txt. The first launch asks you to agree to those terms locally. If you do not agree, do not use or distribute the bundled Microsoft components.
 
 If Sift is already installed, close all Sift windows and run the new MSI. This build upgrades the earlier per-user version and uses your existing profiles. When setup finishes, press the Windows key, type Sift and press Enter. Running the MSI again opens the installer, so use Start to open the browser.
 
 For the portable build, extract the entire ZIP to a folder and open Sift.exe. Keep the neighboring files together. For the setup build, open the included MSI to install for the current Windows user. You only need one build. Both are unsigned. If Windows blocks the preview, keep your security settings in place.
 
-The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or sign you in automatically.
+The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or use your Windows account to sign you into websites.
 
 Local files
 
@@ -25,7 +27,7 @@ Settings > Downloads lets you choose a folder for each download. The link button
 
 Updating from inside Sift
 
-Use the three-dot menu > Check for updates. The Updates panel checks your private repository on request. The GitHub session for your regular Sift profile must have access. If asked, sign in on GitHub within Sift and check again. Select Download Sift and continue browsing. Return to Updates to install. When ready, save your work, finish downloads and choose Install and restart. All windows close, private tabs are lost and Windows Setup updates and reopens the installed copy. Portable folders are separate.
+Use the three-dot menu > Check for updates. The Updates panel checks the public release on GitHub without a GitHub login or browser cookies. No web page has to stay open. Select Download Sift and continue browsing. Return to Updates to install. When ready, save your work, finish downloads and choose Install and restart. All windows close, private tabs are lost and Windows Setup updates and reopens the installed copy. Portable folders are separate.
 
 If you have already downloaded the original signed setup ZIP, use Choose update ZIP in Updates. The download list can also offer Verify update. Sift checks the release signature and installer before asking to install. You always decide when to restart.
 
@@ -53,7 +55,7 @@ For a public page without scripts or sign-ins, select the icon in a new tab's se
 
 Use two accounts
 
-Open Profiles with Ctrl+Shift+M and choose Add profile. Each profile has its own window and website data. Use Ctrl+N for a regular tab in each window to keep website sign-ins separate. Normal tabs can save cookies. Ctrl+T follows the profile's default, which starts private. Ctrl+Shift+N always opens a private tab.
+Open Profiles with Ctrl+Shift+M and choose Add profile. Each profile has its own window and website data. Use Ctrl+N for a regular tab in each window to keep website sign-ins separate. Normal tabs can save cookies. Ctrl+T follows the profile's default, which starts in regular mode. A regular tab uses the same website storage after you close and reopen the tab. Persistent logins can last across restarts. Websites can still expire sessions. Sift does not move cookies out of private tabs. If you signed in privately, sign in once in a regular tab. Settings > Privacy lets you switch new tabs back to private mode. Ctrl+Shift+N always opens a private tab.
 
 Privacy
 

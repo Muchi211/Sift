@@ -17,7 +17,7 @@ try
     await TransferChecks.Run(dir, Check, args.Contains("--network"));
     if (Array.IndexOf(args, "--update") is int index && index >= 0)
         UpdateChecks.Run(args[index + 1], dir, Check);
-    Check("Private release version", SiftUpdate.FromReleasePage(SiftUpdate.Repo + "/releases/tag/v1.2.3") == new Version(1, 2, 3));
+    Check("Public release version", SiftUpdate.FromReleasePage(SiftUpdate.Repo + "/releases/tag/v1.2.3") == new Version(1, 2, 3));
     Check("Release URL constrained", SiftUpdate.FromReleasePage("https://github.com.example.invalid/Muchi211/Sift/releases/tag/v1.2.3") == null && SiftUpdate.FromReleasePage(SiftUpdate.Repo + "/releases/tag/v1.2.3/path") == null);
     Check("Versioned asset", SiftUpdate.Download(new Version(1, 2, 3)) == SiftUpdate.Repo + "/releases/download/v1.2.3/Sift-Setup-1.2.3-x64.zip");
     Check("No beta or noncanonical tag", SiftUpdate.FromReleasePage(SiftUpdate.Repo + "/releases/tag/v0.1.2-beta") == null && SiftUpdate.FromReleasePage(SiftUpdate.Repo + "/releases/tag/v01.2.3") == null);
@@ -26,10 +26,10 @@ try
     Check("Official update location", SiftUpdate.IsReleaseAsset(realUrl, updateVersion) && SiftUpdate.IsReleaseAsset("https://release-assets.githubusercontent.com/github-production-release-asset/1515055408/fixture?name=asset", updateVersion));
     Check("Only expected repository and version", !SiftUpdate.IsReleaseAsset(realUrl, new Version(0, 2, 2)) && !SiftUpdate.IsReleaseAsset(realUrl.Replace("/Sift/", "/else/"), updateVersion) && !SiftUpdate.IsReleaseAsset("https://release-assets.githubusercontent.com/github-production-release-asset/999/fixture", updateVersion));
     Check("Only secure GitHub release hosts", !SiftUpdate.IsReleaseAsset(realUrl.Replace("https:", "http:"), updateVersion) && !SiftUpdate.IsReleaseAsset(realUrl.Replace("github.com", "github.com.invalid"), updateVersion) && !SiftUpdate.IsReleaseAsset(realUrl.Replace("github.com", "github.com:3000"), updateVersion));
-    Check("Recognize GitHub sign-in only", SiftUpdate.IsGitHubLogin(SiftUpdate.SignIn) && !SiftUpdate.IsGitHubLogin("https://example.com/login"));
+    await FeedChecks.Run(dir, Check, args.Contains("--live-release"));
     var ordered = new Session();
     ordered.Normalize();
-    Check("Light and private by default", ordered.Theme == "Light" && ordered.PrivateByDefault && !ordered.Remember && !ordered.Restore);
+    Check("Light, persistent regular profile with history off", ordered.Theme == "Light" && !ordered.PrivateByDefault && !ordered.Remember && !ordered.Restore);
     ordered.Theme = "System";
     ordered.Normalize();
     Check("Respect later system theme choice", ordered.Theme == "System");
@@ -68,7 +68,7 @@ try
     Check("No filter collisions on essential services", new[] { "www.google.com", "accounts.google.com", "www.icloud.com", "www.bing.com", "www.wikipedia.org", "i.ytimg.com", "duckduckgo.com", "login.microsoftonline.com" }.All(h => !Shield.Blocks(h, "example.com")));
     var migration = new Session { Engine = "DuckDuckGo", ExtensionId = "prior", ExtensionEdition = "uBlock Origin" };
     migration.Normalize();
-    Check("Update adopts Google without losing uBlock or privacy", migration.Engine == "Google" && migration.ExtensionId == "prior" && migration.PrivateByDefault);
+    Check("Update adopts Google and persistent website sign-ins", migration.Engine == "Google" && migration.ExtensionId == "prior" && !migration.PrivateByDefault);
     migration.Engine = "Bing";
     migration.Normalize();
     Check("Future search choice retained", migration.Engine == "Bing");
@@ -78,7 +78,18 @@ try
     Check("First party exemption", !Shield.Blocks("cdn.segment.com", "www.segment.com"));
     var s = store.Load();
     var one = s.Here;
-    Check("No history or restore by default", !s.Remember && !s.Restore && !s.ShowRecent && s.StrictTracking && s.BlockPermissions && s.PrivateByDefault);
+    Check("No history or restore by default", !s.Remember && !s.Restore && !s.ShowRecent && s.StrictTracking && s.BlockPermissions && !s.PrivateByDefault);
+    var migrationDir = Path.Combine(dir, "RegularTabs");
+    Directory.CreateDirectory(migrationDir);
+    File.WriteAllText(Path.Combine(migrationDir, "session.json"), """{"SearchPreferencesVersion":2,"PrivateByDefault":true,"Engine":"Bing"}""");
+    var profileStore = new SessionStore(migrationDir);
+    var existing = profileStore.Load();
+    Check("Earlier profile gets regular tabs once with no change to search or saved history",
+        existing.ChangedToRegular && !existing.PrivateByDefault && existing.Engine == "Bing" && !existing.Remember && !existing.Restore);
+    existing.PrivateByDefault = true;
+    profileStore.Save(existing);
+    var afterRestart = profileStore.Load();
+    Check("Later explicit private default survives relaunch", afterRestart.PrivateByDefault && !afterRestart.ChangedToRegular);
     var privacy = new Session();
     privacy.Normalize();
     privacy.Here.Current.Url = "https://example.org/transient-visit";
