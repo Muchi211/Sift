@@ -62,7 +62,7 @@ internal sealed partial class BrowserWindow
     }
     void AddressActions()
     {
-        var m = new MenuFlyout();
+        var m = new SiftMenu();
         m.Option("Edit address    Ctrl+L", () => ShowAddress(), "\uE70F");
         if (!Current.Local && Navigation.Web(Current.Url))
         {
@@ -70,7 +70,7 @@ internal sealed partial class BrowserWindow
             m.Option("Open in a new tab", () => NewTab(Current.Url, Current.Private), "\uE710");
         }
         m.Option("Paste and go", PasteAddress, "\uE77F");
-        m.ShowMenu(location);
+        OpenMenu(m, location, "Address");
     }
     async void PasteAddress()
     {

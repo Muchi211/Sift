@@ -181,9 +181,9 @@ internal sealed partial class BrowserWindow
             var remove = LabelButton("Remove from this profile…", () => { });
             remove.Click += (_, _) =>
             {
-                MenuFlyout menu = new();
+                SiftMenu menu = new();
                 menu.Option("Remove extension", () => ManageExtension("remove"));
-                menu.ShowMenu(remove);
+                OpenMenu(menu, remove, "Confirm");
             };
             body.Children.Add(remove);
         }

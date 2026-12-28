@@ -20,7 +20,12 @@ internal sealed partial class BrowserWindow
     {
         if (quitting || !shortcuts.TryGetValue((key, modifiers), out var action)) return false;
         // Let the key event unwind before removing a focused control or WebView.
-        return DispatcherQueue.TryEnqueue(() => { if (!quitting) action(); });
+        return DispatcherQueue.TryEnqueue(() =>
+        {
+            if (quitting) return;
+            if (MenuOpen && key is not (Key.Escape or Key.F10) && !(key == Key.F && modifiers == VirtualKeyModifiers.Menu)) CloseMenu();
+            action();
+        });
     }
     void Shortcuts()
     {
@@ -35,6 +40,8 @@ internal sealed partial class BrowserWindow
             if (label != "")
                 keys.Add((label, text));
         }
+        Bind(Key.F, alt, MainMenu, "Browser menu");
+        Bind(Key.F10, 0, MainMenu);
         Bind(Key.F, ctrl | alt, ShowNoMusic, "NoMusic");
         Bind(Key.B, ctrl | alt, ShowHaramBlur, "HaramBlur");
         Bind(Key.P, ctrl | shift, OpenPasswords, "Open iCloud Passwords");
@@ -87,7 +94,8 @@ internal sealed partial class BrowserWindow
         Bind(Key.PageUp, ctrl | shift, () => MoveTab(-1), "Move tab back", "Page Up");
         Bind(Key.Escape, 0, () =>
         {
-            if (overlay != null)
+            if (MenuOpen) CloseMenu(true);
+            else if (overlay != null)
                 Dismiss();
             else if (DismissFind())
                 return;

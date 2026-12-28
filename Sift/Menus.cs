@@ -1,0 +1,287 @@
+using Windows.Foundation;
+
+namespace Sift;
+
+// Actions are data until the menu opens. Each level is rendered in the same
+// window so selecting a group never requires moving across a popup boundary.
+internal sealed class SiftMenu
+{
+    internal sealed record Entry(string Text, string? Glyph, Action? Run, bool Enabled, SiftMenu? Child = null);
+    internal readonly List<Entry> Items = [];
+    internal void Option(string title, Action action, string? glyph = null, bool enabled = true) =>
+        Items.Add(new(title, glyph, action, enabled));
+    internal void Divider() => Items.Add(new("", null, null, false));
+    internal void Group(string title, string glyph, Action<SiftMenu> fill)
+    {
+        var child = new SiftMenu();
+        fill(child);
+        Items.Add(new(title, glyph, null, true, child));
+    }
+}
+
+internal sealed partial class BrowserWindow
+{
+    readonly Border menuSurface = new()
+    {
+        HorizontalAlignment = H.Left, VerticalAlignment = V.Top,
+        CornerRadius = new(14), BorderThickness = new(1), Visibility = Visibility.Collapsed,
+        TabFocusNavigation = KeyboardNavigationMode.Cycle
+    };
+    readonly Stack<(SiftMenu Model, string Title, Button? Origin)> levels = new();
+    readonly List<Button> menuButtons = [];
+    FrameworkElement? menuAnchor;
+    bool MenuOpen => menuAnchor != null;
+    bool ModalSheet => overlay is "Space" or "Profile editor" or "Edit link" or "Close warning";
+    static bool InTree(DependencyObject? source, UIElement parent)
+    {
+        while (source is UIElement current)
+        {
+            if (current == parent) return true;
+            source = VisualTreeHelper.GetParent(current);
+        }
+        return false;
+    }
+
+    // Keep depth off every interactive subtree. Elevated WinUI containers can
+    // render their children normally while skipping them in the pointer hit test.
+    Border Backdrop(double radius, float depth)
+    {
+        return new Border
+        {
+            IsHitTestVisible = false, CornerRadius = new(radius), Background = Ground,
+            Shadow = new ThemeShadow(), Translation = new(0, 0, depth)
+        };
+    }
+    void AddLayer(Border layer)
+    {
+        var shadow = root.Add(Backdrop(14, 14));
+        shadow.Visible(false);
+        root.Add(layer);
+        void Sync()
+        {
+            if (layer.Visibility != Visibility.Visible || layer.ActualHeight < 1)
+            {
+                shadow.Visible(false);
+                return;
+            }
+            shadow.HorizontalAlignment = layer.HorizontalAlignment;
+            shadow.VerticalAlignment = layer.VerticalAlignment;
+            shadow.Margin = layer.Margin;
+            shadow.Width = layer.ActualWidth;
+            shadow.Height = layer.ActualHeight;
+            shadow.Visible(true);
+        }
+        layer.SizeChanged += (_, _) => Sync();
+        foreach (var property in new[] { UIElement.VisibilityProperty, FrameworkElement.MarginProperty,
+            FrameworkElement.HorizontalAlignmentProperty, FrameworkElement.VerticalAlignmentProperty })
+            layer.RegisterPropertyChangedCallback(property, (_, _) => Sync());
+    }
+    void SetupMenus()
+    {
+        AddLayer(menuSurface);
+        menuSurface.Background = Ground;
+        menuSurface.BorderBrush = Line;
+        menuSurface.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Handled || !MenuOpen) return;
+            int current = menuButtons.FindIndex(b => b.FocusState != FocusState.Unfocused);
+            switch (e.Key)
+            {
+                case Key.Escape:
+                    CloseMenu(true);
+                    break;
+                case Key.Left:
+                    PreviousMenu();
+                    break;
+                case Key.Right:
+                    if (current < 0 || menuButtons[current].Tag is not SiftMenu.Entry { Child: not null } branch) return;
+                    ActivateMenuEntry(branch, menuButtons[current]);
+                    break;
+                case Key.Home:
+                case Key.End:
+                case Key.Down:
+                case Key.Up:
+                    if (menuButtons.Count == 0) return;
+                    int next = e.Key switch
+                    {
+                        Key.Home => 0,
+                        Key.End => menuButtons.Count - 1,
+                        Key.Up => (Math.Max(0, current) + menuButtons.Count - 1) % menuButtons.Count,
+                        _ => (current + 1) % menuButtons.Count
+                    };
+                    menuButtons[next].Focus(FocusState.Keyboard);
+                    break;
+                default: return;
+            }
+            e.Handled = true;
+        };
+        // Do not put an input-catching layer above the toolbar. The same click
+        // that dismisses a panel must reach the tab, toolbar or page underneath.
+        root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (e.OriginalSource is not DependencyObject origin || InTree(origin, menuSurface)) return;
+            if (menuAnchor != null && !InTree(origin, menuAnchor)) CloseMenu();
+            if (overlay != null && !ModalSheet && !InTree(origin, sheet) && InTree(origin, layout))
+                Dismiss(false);
+        }), true);
+        Activated += (_, e) => { if (e.WindowActivationState == WindowActivationState.Deactivated) CloseMenu(); };
+    }
+
+    void CloseMenu(bool restore = false)
+    {
+        if (menuAnchor == null) return;
+        var old = menuAnchor;
+        menuAnchor = null;
+        menuSurface.Visible(false);
+        menuSurface.Child = null;
+        menuButtons.Clear();
+        levels.Clear();
+        if (restore && old is Control { IsLoaded: true, IsEnabled: true } control)
+            control.Focus(FocusState.Programmatic);
+    }
+    void MainMenu()
+    {
+        if (menuAnchor == more) { CloseMenu(true); return; }
+        Dismiss(false);
+        OpenMenu(BrowserMenu(), more, "Sift");
+    }
+    void OpenMenu(SiftMenu model, FrameworkElement anchor, string title)
+    {
+        if (quitting || !anchor.IsLoaded || model.Items.Count == 0) return;
+        if (menuAnchor == anchor && levels.TryPeek(out var prev) && prev.Title == title) { CloseMenu(true); return; }
+        CloseMenu();
+        menuAnchor = anchor;
+        levels.Push((model, title, null));
+        RenderMenu();
+    }
+    void PreviousMenu()
+    {
+        if (levels.Count < 2) { CloseMenu(true); return; }
+        var entry = levels.Pop().Origin?.Tag as SiftMenu.Entry;
+        RenderMenu(entry);
+    }
+    void ActivateMenuEntry(SiftMenu.Entry entry, Button button)
+    {
+        if (!MenuOpen || !entry.Enabled || !menuButtons.Contains(button)) return;
+        if (entry.Child is { } child)
+        {
+            levels.Push((child, entry.Text, button));
+            RenderMenu();
+            return;
+        }
+        CloseMenu();
+        entry.Run?.Invoke();
+    }
+
+    void PlaceMenu()
+    {
+        if (menuAnchor is not { IsLoaded: true, Visibility: Visibility.Visible } anchor)
+        {
+            CloseMenu();
+            return;
+        }
+        double width = root.ActualWidth, height = root.ActualHeight;
+        var point = anchor.TransformToVisual(root).TransformPoint(default);
+        var top = full ? 8 : head.ActualHeight + 4;
+        double maxHeight = Math.Max(40, height - top - 10);
+        var w = Math.Min(326, Math.Max(130, width - 16));
+        menuSurface.Width = w;
+        menuSurface.MaxHeight = maxHeight;
+        menuSurface.Margin = new(0);
+        menuSurface.Measure(new Size(w, maxHeight));
+        var h = Math.Min(maxHeight, menuSurface.DesiredSize.Height);
+        var x = point.X + (point.X > width / 2 ? anchor.ActualWidth - w : 0);
+        var y = point.Y + anchor.ActualHeight + 6;
+        if (y + h > height - 10 && point.Y - h - 5 >= top) y = point.Y - h - 5;
+        menuSurface.Margin = new(Math.Clamp(x, 8, Math.Max(8, width - w - 8)),
+            Math.Clamp(y, top, Math.Max(top, height - h - 10)), 0, 0);
+    }
+    void RenderMenu(SiftMenu.Entry? restore = null)
+    {
+        var (model, title, _) = levels.Peek();
+        bool main = levels.Count == 1 && title == "Sift";
+        menuButtons.Clear();
+        var content = Stack(1);
+        content.Padding = new(7);
+        var scroll = Scroller(content);
+        menuSurface.Margin = new(0);
+        menuSurface.Child = scroll;
+        menuSurface.Visible(true);
+        Name(menuSurface, title, false);
+        if (!main)
+        {
+            var row = GridOf([Auto, Star(), Auto]);
+            row.Padding = new(3, 0, 1, 2);
+            if (levels.Count > 1)
+                menuButtons.Add(row.Add(Tool("\uE72B", "Back to menu", PreviousMenu)));
+            var label = row.Add(Text(title, 14, Ink, true), 1);
+            label.Margin = new(8, 0, 4, 0);
+            row.Add(Tool("\uE711", "Close menu", () => CloseMenu(true), 30, 12), 2);
+            content.Children.Add(row);
+            content.Children.Add(new Border { Height = 1, Background = Line, Margin = new(6, 1, 6, 4) });
+        }
+        Button Make(SiftMenu.Entry entry, FrameworkElement body, string name, double height)
+        {
+            Button b = null!;
+            b = Clickable(body, name, () => ActivateMenuEntry(entry, b), height, false);
+            b.Tag = entry;
+            b.IsEnabled = entry.Enabled;
+            if (entry.Enabled) menuButtons.Add(b);
+            else b.Opacity = .6;
+            b.Resources["ButtonBackgroundPointerOver"] = Wash;
+            b.Resources["ButtonBackgroundPressed"] = Line;
+            b.Resources["ButtonBorderBrushPointerOver"] = Clear;
+            return b;
+        }
+        if (main)
+        {
+            var quick = GridOf([Star(), Star(), Star()]);
+            quick.ColumnSpacing = 5;
+            quick.Margin = new(3, 3, 3, 4);
+            int col = 0;
+            foreach (var entry in model.Items.Take(3))
+            {
+                var tile = Stack(4);
+                tile.HorizontalAlignment = H.Center;
+                tile.Children.Add(Icon(entry.Glyph!, 16, Ink));
+                tile.Children.Add(Text(entry.Text.Split("    ")[0], 12, Ink, true));
+                var action = Make(entry, tile, entry.Text, 55);
+                action.Background = Tile;
+                action.Padding = new(1);
+                action.CornerRadius = new(9);
+                ToolTipService.SetToolTip(action, entry.Text);
+                quick.Add(action, col++);
+            }
+            content.Children.Add(quick);
+        }
+        foreach (var entry in model.Items.Skip(main ? 3 : 0))
+        {
+            if (entry.Text == "")
+            {
+                content.Children.Add(new Border { Background = Line, Height = 1, Margin = new(8, 5, 8, 5) });
+                continue;
+            }
+            var parts = entry.Text.Split("    ", 2);
+            var body = GridOf([Px(24), Star(), Auto]);
+            if (entry.Glyph != null) body.Add(Icon(entry.Glyph, 15, Muted));
+            var label = body.Add(Text(parts[0], 13.5, entry.Enabled ? Ink : Muted), 1);
+            label.Margin = new(9, 0, 6, 0);
+            if (entry.Child != null) body.Add(Icon("\uE76C", 11, Muted), 2);
+            else if (parts.Length == 2) body.Add(Text(parts[1], 11.5, Muted), 2);
+            var button = Make(entry, body, entry.Text, 35);
+            button.HorizontalContentAlignment = H.Stretch;
+            button.Padding = new(7, 0, 11, 0);
+            label.IsTextTrimmedChanged += (_, _) => ToolTipService.SetToolTip(button, label.IsTextTrimmed ? entry.Text : null);
+            content.Children.Add(button);
+        }
+        PlaceMenu();
+        Fade(menuSurface);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (menuSurface.Child != scroll) return;
+            var selected = menuButtons.FirstOrDefault(b => b.Tag != null && ReferenceEquals(b.Tag, restore))
+                ?? menuButtons.FirstOrDefault(b => b.Tag != null) ?? menuButtons.FirstOrDefault();
+            selected?.Focus(restore == null ? FocusState.Programmatic : FocusState.Keyboard);
+        });
+    }
+}

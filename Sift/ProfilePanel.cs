@@ -75,7 +75,7 @@ internal sealed partial class BrowserWindow
             Button options = null!;
             options = line.Add(Tool("\uE712", "Manage " + p.Name, () =>
             {
-                var menu = new MenuFlyout();
+                var menu = new SiftMenu();
                 menu.Option("Edit name and color", () => ProfileEditor(p), "\uE70F");
                 if (Profiles.Default.Id != p.Id)
                     menu.Option("Open at startup", () => ProfileAction(() => { Profiles.MakeDefault(p.Id); ShowProfiles(); }));
@@ -86,7 +86,7 @@ internal sealed partial class BrowserWindow
                         ShowProfiles();
                         Notify("Profile archived. All data has been kept.");
                     }));
-                menu.ShowMenu(options);
+                OpenMenu(menu, options, "Profile");
             }), 1);
             list.Children.Add(line);
         }

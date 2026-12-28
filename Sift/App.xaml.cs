@@ -1,15 +1,18 @@
-using System.Runtime.InteropServices;
-
 namespace Sift;
 
 public partial class App : Application
 {
     Window? window;
     Mutex? instance;
+    WindowsHandoff? handoff;
+    readonly Queue<WindowsLaunch> incoming = [];
+    bool opened;
     internal ProfileBook Profiles { get; private set; } = null!;
     readonly Dictionary<Guid, BrowserWindow> windows = [];
     internal static new App Current => (App)Application.Current;
-    internal static bool Testing { get; } = Environment.GetCommandLineArgs().Contains("--self-test");
+    // Only a direct diagnostic launch can request a disposable test profile.
+    internal static bool Testing { get; } = Environment.GetCommandLineArgs() is
+        [_, "--self-test"] or [_, "--self-test", "--test-setup", _];
     internal static string Root
     {
         get;
@@ -34,30 +37,33 @@ public partial class App : Application
     {
         try
         {
+            if (Environment.GetCommandLineArgs() is [_, "--test-windows-handoff", var token] && Guid.TryParseExact(token, "N", out var key))
+            {
+                Environment.ExitCode = BrowserWindow.TestHandoffSender(key);
+                Exit();
+                return;
+            }
             Directory.CreateDirectory(Root);
             if (!Testing)
             {
+                var request = WindowsLaunch.Parse(Environment.GetCommandLineArgs()[1..]);
+                if (request == null) { Exit(); return; }
                 instance = new Mutex(true, @"Local\SiftBrowser.InitialProfile.v1", out bool first);
                 if (!first)
                 {
-                    foreach (var proc in System.Diagnostics.Process.GetProcessesByName("Sift"))
-                    {
-                        if (proc.Id == Environment.ProcessId || proc.MainWindowHandle == IntPtr.Zero)
-                            continue;
-                        if (IsIconic(proc.MainWindowHandle))
-                            ShowWindow(proc.MainWindowHandle, 9);
-                        SetForegroundWindow(proc.MainWindowHandle);
-                        break;
-                    }
+                    if (!WindowsHandoff.Send(WindowsHandoff.Name, request))
+                        throw new InvalidOperationException("Close any other running copy of Sift and try opening this link or file again.");
                     Exit();
                     return;
                 }
+                if (request.Target.Length > 0) incoming.Enqueue(request);
+                ListenForWindows();
             }
             else
                 TraceCheck("START native WinUI checks");
             Profiles = new ProfileBook(Testing ? Path.Combine(Root, "Run-" + Guid.NewGuid().ToString("N")) : Root);
             if (Testing || TermsAccepted())
-                OpenProfile(Profiles.Default.Id, true);
+                StartBrowsing();
             else
                 ShowComponentTerms();
         }
@@ -81,6 +87,28 @@ public partial class App : Application
             };
             window.Activate();
         }
+    }
+    void StartBrowsing()
+    {
+        var browser = OpenProfile(Profiles.Default.Id, true);
+        opened = true;
+        while (incoming.TryDequeue(out var request)) browser.OpenFromWindows(request);
+    }
+    void ListenForWindows()
+    {
+        var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        handoff = new WindowsHandoff(WindowsHandoff.Name, request => queue.TryEnqueue(() =>
+        {
+            if (handoff == null) return;
+            if (!opened)
+            {
+                if (request.Target.Length > 0 && incoming.Count < 32) incoming.Enqueue(request);
+                window?.Activate();
+                return;
+            }
+            var browser = OpenProfile(Profiles.Default.Id);
+            if (request.Target.Length > 0) browser.OpenFromWindows(request);
+        }));
     }
     static string ConsentFile => Path.Combine(Root, "windows-components.accepted");
     internal static string ComponentTerms() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Notices", "WinAppSDK-License.txt"));
@@ -116,7 +144,7 @@ public partial class App : Application
             try
             {
                 File.WriteAllText(ConsentFile, version);
-                OpenProfile(Profiles.Default.Id, true);
+                StartBrowsing();
                 welcome.Close();
                 window = null;
             }
@@ -145,7 +173,11 @@ public partial class App : Application
         Directory.CreateDirectory(Profiles.DirectoryFor(id));
         var browser = new BrowserWindow(id, runFirstCheck);
         windows.Add(id, browser);
-        browser.Closed += (_, _) => windows.Remove(id);
+        browser.Closed += (_, _) =>
+        {
+            windows.Remove(id);
+            if (windows.Count == 0) { handoff?.Dispose(); handoff = null; }
+        };
         if (Testing)
         {
             browser.AppWindow.Move(new(-19000, -19000));
@@ -166,7 +198,4 @@ public partial class App : Application
         foreach (var browser in windows.Values)
             browser.UpdateProfileButton();
     }
-    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int cmd);
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
 }

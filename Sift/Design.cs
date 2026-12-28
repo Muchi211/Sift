@@ -63,20 +63,6 @@ internal static class Design
         VerticalScrollMode = horizontal ? ScrollMode.Disabled : ScrollMode.Enabled,
         ZoomMode = ZoomMode.Disabled
     };
-    public static void Option(this MenuFlyout menu, string title, Action action, string? glyph = null, bool enabled = true)
-    {
-        MenuFlyoutItem item = new()
-        {
-            Text = title,
-            IsEnabled = enabled
-        };
-        if (glyph != null)
-            item.Icon = new FontIcon { Glyph = glyph, FontSize = 15 };
-        item.Click += (_, _) => action();
-        menu.Items.Add(item);
-    }
-    public static void Divider(this MenuFlyout menu) => menu.Items.Add(new MenuFlyoutSeparator());
-    public static void ShowMenu(this MenuFlyout menu, FrameworkElement at) => menu.ShowAt(at, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     public static string Initial(string name) => string.IsNullOrWhiteSpace(name) ? "·" : System.Globalization.StringInfo.GetNextTextElement(name).ToUpperInvariant();
     public static bool Rtl(string text)
     {

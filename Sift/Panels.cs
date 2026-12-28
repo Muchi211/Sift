@@ -20,41 +20,84 @@ internal sealed partial class BrowserWindow
         {
             Settings(content);
             panel.Add(search, 0, 1);
-            // Search whole sections so a matching switch keeps its explanation.
+            search.CornerRadius = new(8);
+            search.PlaceholderText = "Search all settings";
+            var topics = GridOf([Star(), Star(), Star(), Star()]);
+            topics.Margin = new(18, 0, 18, 7);
+            topics.ColumnSpacing = 3;
+            panel.RowDefinitions.Insert(2, new RowDefinition { Height = Auto });
+            Grid.SetRow(scroll, 3);
+            panel.Add(topics, 0, 2);
+            string[] names = ["General", "Tabs", "Privacy", "Tools"];
+            int active = 0;
+            // Searches span all categories. Keep labels, values and descriptions
+            // together when filtering and restore the selected page on clearing.
             string TextFor(DependencyObject element)
             {
                 if (element is TextBlock label) return label.Text;
                 if (element is Panel group) return string.Join(" ", group.Children.Select(c => TextFor(c)));
-                if (element is ContentControl control && control.Content is DependencyObject child) return TextFor(child);
+                if (element is ContentControl control && control.Content is DependencyObject child)
+                    return AutomationProperties.GetName(control) + " " + TextFor(child);
                 return AutomationProperties.GetName(element);
             }
-            var sections = new List<(List<UIElement> Items, string Label)>();
+            var sections = new List<(List<UIElement> Items, string Label, int Page, Border? Divider)>();
+            Border? divider = null;
             foreach (var item in content.Children)
             {
-                if (item is Border) continue;
-                if (sections.Count == 0 || item is TextBlock { FontSize: 14, TextWrapping: TextWrapping.NoWrap })
-                    sections.Add(([], ""));
+                if (item is Border rule) { divider = rule; continue; }
+                if (item is TextBlock { FontSize: 14, TextWrapping: TextWrapping.NoWrap } heading)
+                {
+                    int page = heading.Text switch
+                    {
+                        "Tab layout" or "Tabs" => 1,
+                        "Privacy" or "Site permissions" or "Content blocking" => 2,
+                        "Downloads" or "Extensions and passwords" or "Sift for Windows" => 3,
+                        _ => 0
+                    };
+                    sections.Add(([], "", page, divider));
+                    divider = null;
+                }
                 var section = sections[^1];
                 section.Items.Add(item);
-                sections[^1] = (section.Items, section.Label + " " + TextFor(item));
+                sections[^1] = (section.Items, section.Label + " " + TextFor(item), section.Page, section.Divider);
             }
             var empty = Prose("No matching settings");
-            empty.Visible(false);
             content.Children.Add(empty);
-            search.TextChanged += (_, _) =>
+            void Filter()
             {
                 var query = search.Text.Trim();
-                bool found = false;
+                bool all = query.Length > 0, found = false;
                 foreach (var section in sections)
                 {
-                    bool match = query.Length == 0 || section.Label.Contains(query, StringComparison.OrdinalIgnoreCase);
+                    bool match = all ? section.Label.Contains(query, StringComparison.OrdinalIgnoreCase) : section.Page == active;
+                    section.Divider?.Visible(match && found);
                     foreach (var element in section.Items) element.Visible(match);
                     found |= match;
                 }
-                foreach (var divider in content.Children.OfType<Border>()) divider.Visible(query.Length == 0);
+                foreach (var chip in topics.Children.OfType<Button>())
+                {
+                    bool chosen = !all && Grid.GetColumn(chip) == active;
+                    chip.Background = chosen ? ActiveTab : Clear;
+                    ((TextBlock)chip.Content).Foreground = chosen ? Accent : Muted;
+                    AutomationProperties.SetItemStatus(chip, chosen ? "Selected" : "");
+                }
                 empty.Visible(!found);
                 scroll.ChangeView(null, 0, null, true);
-            };
+            }
+            for (int i = 0; i < names.Length; i++)
+            {
+                int n = i;
+                var button = topics.Add(Clickable(Text(names[n], 13, Ink, true), names[n] + " settings", () =>
+                {
+                    active = n;
+                    if (search.Text.Length > 0) search.Text = "";
+                    Filter();
+                }, 34, false), i);
+                button.Padding = new(2, 0, 2, 0);
+                button.Resources["ButtonBackgroundPointerOver"] = Wash;
+            }
+            search.TextChanged += (_, _) => Filter();
+            Filter();
             Pop(type, panel, x);
             return;
         }
@@ -110,12 +153,12 @@ internal sealed partial class BrowserWindow
                 open.RightTapped += (_, e) =>
                 {
                     e.Handled = true;
-                    var m = new MenuFlyout();
+                    var m = new SiftMenu();
                     m.Option("Open in new tab", () => NewTab(l.Url, Current.Private));
                     m.Option("Open in private tab", () => NewTab(l.Url, true), "\uE72E");
                     if (!history) m.Option("Edit bookmark", () => BookmarkEditor(l), "\uE70F");
                     m.Option("Copy address", () => CopyText(l.Url));
-                    m.ShowMenu(open);
+                    OpenMenu(m, open, "Link options");
                 };
                 if (!history) row.Add(Tool("\uE70F", "Edit " + l.Title, () => BookmarkEditor(l), 28, 13), 1);
                 row.Add(Tool("\uE711", "Remove " + l.Title, () => { collection.Remove(l); Save(true); List(); RefreshBlanks(); RenderBar(); }, 26, 11), 2);
@@ -129,9 +172,9 @@ internal sealed partial class BrowserWindow
                 var clear = LabelButton("Clear history…", () => { });
                 clear.Click += (_, _) =>
                 {
-                    MenuFlyout m = new();
+                    SiftMenu m = new();
                     m.Option("Clear Sift history and closed tabs", () => { collection.Clear(); closed.Clear(); Save(true); List(); RefreshBlanks(); });
-                    m.ShowMenu(clear);
+                    OpenMenu(m, clear, "Confirm");
                 };
                 content.Children.Add(clear);
             }
@@ -145,6 +188,32 @@ internal sealed partial class BrowserWindow
         foreach (var p in pages.Values.Where(p => p.Tab.IsBlank))
             Blank(p);
     }
+    Button ChoiceButton(string label, string[] options, string selected, Action<string> changed)
+    {
+        var row = GridOf([Star(), Auto, Auto]);
+        row.Add(Text(label, 13, Ink));
+        var current = row.Add(Text(selected, 13, Muted), 1);
+        current.MaxWidth = 178;
+        row.Add(Icon("\uE70D", 11, Muted), 2).Margin = new(10, 0, 2, 0);
+        Button choice = null!;
+        choice = Clickable(row, label, () =>
+        {
+            var menu = new SiftMenu();
+            foreach (var item in options)
+                menu.Option(item, () =>
+                {
+                    if (current.Text == item) return;
+                    current.Text = item;
+                    AutomationProperties.SetItemStatus(choice, item);
+                    changed(item);
+                }, current.Text == item ? "\uE73E" : null);
+            OpenMenu(menu, choice, label);
+        }, 36, false);
+        choice.HorizontalContentAlignment = H.Stretch;
+        choice.Background = Tile;
+        AutomationProperties.SetItemStatus(choice, selected);
+        return choice;
+    }
     void Settings(StackPanel content)
     {
         void Group(string title)
@@ -155,35 +224,39 @@ internal sealed partial class BrowserWindow
         }
         void Pick(string label, string[] options, string selected, Action<string> set)
         {
-            var row = GridOf([Star(), Auto]);
-            row.Add(Text(label, 13));
-            var box = row.Add(new ComboBox { ItemsSource = options, SelectedItem = selected, MinWidth = 145, FontSize = 13 }, 1);
-            Name(box, label, false);
-            box.SelectionChanged += (_, _) => { if (box.SelectedItem is string value) { set(value); Dirty(); } };
-            content.Children.Add(row);
+            var button = ChoiceButton(label, options, selected, value => { set(value); Dirty(); });
+            content.Children.Add(button);
         }
         void Switch(string name, bool value, Action<bool> update)
         {
             var row = GridOf([Star(), Auto]);
-            row.Add(Prose(name, 13, Ink));
-            var toggle = row.Add(new ToggleSwitch { IsOn = value, OnContent = "", OffContent = "", MinWidth = 0, Width = 54 }, 1);
+            var toggle = row.Add(new ToggleSwitch { IsOn = value, OnContent = "", OffContent = "", MinWidth = 0, Width = 52 }, 1);
             Name(toggle, name, false);
             toggle.Toggled += (_, _) => { update(toggle.IsOn); Dirty(); };
+            var button = row.Add(Clickable(Prose(name, 13, Ink), name, () => toggle.IsOn = !toggle.IsOn, double.NaN, false));
+            button.HorizontalContentAlignment = H.Stretch;
+            button.HorizontalAlignment = H.Stretch;
+            button.MinHeight = 36;
+            button.Padding = new(6, 2, 6, 2);
+            button.IsTabStop = false;
             content.Children.Add(row);
         }
         Group("Appearance");
         content.Children.Add(AppearanceOptions());
-        Pick("Tab position", ["Left", "Top"], state.TopTabs ? "Top" : "Left", v => { state.TopTabs = v == "Top"; RenderTabs(); LayoutPages(); });
-        Switch("Reduce animations", state.ReduceMotion, v => state.ReduceMotion = v);
-        Switch("Show shortcuts on new tabs", state.ShowRecent, v => { state.ShowRecent = v; RefreshBlanks(); });
-        Group("General");
+        Group("Browser");
+        content.Children.Add(RowLink("\uE774", "Default browser", DefaultBrowserStatus(), OpenDefaultApps));
+        Pick("Search engine", Navigation.Engines.Keys.ToArray(), state.Engine, v => { state.Engine = v; RefreshBlanks(); });
+        content.Children.Add(RowLink("\uE80F", "Home page", state.HomePage.Length == 0 ? "New tab" : Navigation.Clean(Navigation.Authority(state.HomePage), 18), HomeEditor));
         content.Children.Add(RowLink("\uE77B", "Profiles", Navigation.Clean(Profile.Name, 12), ShowProfiles));
         content.Children.Add(RowLink("\uE895", "Check for updates", InstalledVersion.ToString(), OpenUpdates));
         content.Children.Add(RowLink("\uE774", "Connection check", "", ConnectionPanel));
-        content.Children.Add(RowLink("\uE80F", "Home page", state.HomePage.Length == 0 ? "New tab" : Navigation.Clean(Navigation.Authority(state.HomePage), 18), HomeEditor));
-        Pick("Search engine", Navigation.Engines.Keys.ToArray(), state.Engine, v => { state.Engine = v; RefreshBlanks(); });
+        Group("Reading");
         Switch("Open new tabs in text view", state.TextFirst, v => { state.TextFirst = v; RefreshBlanks(); });
-        content.Children.Add(Prose("Text view requests public text and links without scripts, sign-ins or video. It uses DuckDuckGo Lite for DuckDuckGo searches. Some sites need full pages.", 12));
+        content.Children.Add(Prose("Text view loads public text and links without scripts, sign-ins or video. Some sites need full pages.", 12));
+        Group("Tab layout");
+        Pick("Tab position", [LeftLayout, CompactLayout, TopLayout], ChosenLayout, ChooseLayout);
+        Switch("Reduce animations", state.ReduceMotion, v => state.ReduceMotion = v);
+        Switch("Show shortcuts on new tabs", state.ShowRecent, v => { state.ShowRecent = v; RefreshBlanks(); });
         Group("Tabs");
         if (!state.PrivateByDefault)
             Switch("Reopen regular tabs at startup", state.Restore, v =>
@@ -207,7 +280,7 @@ internal sealed partial class BrowserWindow
         Switch("Ask where to save each download", state.AskDownloadFolder, v => state.AskDownloadFolder = v);
         content.Children.Add(RowLink("\uE896", "Downloads", "Ctrl+J", ShowDownloads));
         content.Children.Add(Prose("Downloads are listed for this session. Clearing the list leaves your files on disk.", 12));
-        Group("Audio and passwords");
+        Group("Extensions and passwords");
         content.Children.Add(RowLink("\uE767", "NoMusic", "Ctrl+Alt+F", ShowNoMusic));
         content.Children.Add(RowLink("\uE890", "HaramBlur", "Ctrl+Alt+B", ShowHaramBlur));
         content.Children.Add(RowLink("\uE72E", "iCloud Passwords", "Ctrl+Shift+P", OpenPasswords));
@@ -233,8 +306,10 @@ internal sealed partial class BrowserWindow
                 if (tab.Core != null)
                     SetTracking(tab.Core);
         });
+        Group("Site permissions");
         Switch("Block website permission requests", state.BlockPermissions, v => state.BlockPermissions = v);
         content.Children.Add(Prose("This blocks permission prompts for the camera, microphone, location and other devices. Turn it off to let WebView2 handle individual requests.", 12));
+        Group("Content blocking");
         content.Children.Add(RowLink("\uEA18", "uBlock Origin", "Manage", ShowExtensions));
         Switch("Block ads and trackers", state.ShieldOn, v => { state.ShieldOn = v; RenderBar(); Notify("Reload open pages to apply all changes."); });
         Switch("YouTube ad controls", state.YouTubeProtection, v => { state.YouTubeProtection = v; Notify("Reload YouTube tabs to apply the change."); });
@@ -273,14 +348,14 @@ internal sealed partial class BrowserWindow
         var activity = LabelButton("Clear Sift activity", () => { });
         activity.Click += (_, _) =>
         {
-            MenuFlyout confirm = new();
+            SiftMenu confirm = new();
             confirm.Option("Clear activity in " + Profile.Name, () =>
             {
                 ClearActivity();
                 if (!savingError)
                     Notify("Sift activity cleared for " + Profile.Name + ".");
             });
-            confirm.ShowMenu(activity);
+            OpenMenu(confirm, activity, "Confirm");
         };
         body.Children.Add(activity);
         body.Children.Add(Rule());
@@ -290,7 +365,7 @@ internal sealed partial class BrowserWindow
         var status = Prose(clearing ? "A request is in progress." : "", 13);
         clear.Click += (_, _) =>
         {
-            MenuFlyout confirm = new();
+            SiftMenu confirm = new();
             confirm.Option("Clear website data and sign out", async () =>
             {
                 if (clearing || quitting)
@@ -330,7 +405,7 @@ internal sealed partial class BrowserWindow
                     }
                 }
             });
-            confirm.ShowMenu(clear);
+            OpenMenu(confirm, clear, "Confirm");
         };
         body.Children.Add(clear);
         body.Children.Add(status);
@@ -357,19 +432,15 @@ internal sealed partial class BrowserWindow
         panel.Add(title);
         string[] files = ["Sift.txt","Filter-sources.txt","NoMusic-ISC.txt","FastEnhancer-MIT.txt","RNNoise-BSD.txt","HaramBlur-AGPL.txt","HaGeZi-GPL.txt","LICENSE-Search.txt","HtmlAgilityPack.txt","WebView2-License.txt","WebView2-Notices.txt",
             "WinAppSDK-License.txt","WinAppSDK-Notices.txt","WinUI-Notices.txt","NET-License.txt","NET-Notices.txt"];
-        var picker = panel.Add(new ComboBox { Margin = new(20, 5, 17, 12), ItemsSource = files, HorizontalAlignment = H.Stretch }, 0, 1);
-        Name(picker, "Select license or privacy notice", false);
         var content = Prose("", 13, Ink);
         content.Margin = new(20, 4, 20, 22);
         content.IsTextSelectionEnabled = true;
         var scroll = panel.Add(Scroller(content), 0, 2);
-        picker.SelectionChanged += (_, _) =>
+        void ReadNotice(string file)
         {
-            if (picker.SelectedIndex < 0)
-                return;
             try
             {
-                string path = Path.Combine(AppContext.BaseDirectory, "Notices", files[picker.SelectedIndex]);
+                string path = Path.Combine(AppContext.BaseDirectory, "Notices", file);
                 content.Text = File.ReadAllText(path);
                 scroll.ChangeView(null, 0, null, true);
             }
@@ -377,8 +448,10 @@ internal sealed partial class BrowserWindow
             {
                 content.Text = "This notice could not be opened. Check the Notices folder next to Sift.exe.";
             }
-        };
-        picker.SelectedIndex = 0;
+        }
+        var picker = panel.Add(ChoiceButton("Notice", files, files[0], ReadNotice), 0, 1);
+        picker.Margin = new(20, 5, 17, 12);
+        ReadNotice(files[0]);
         Pop("Notices", panel, close);
     }
 }

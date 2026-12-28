@@ -10,7 +10,7 @@ internal sealed partial class BrowserWindow
     // Use the compositor so frames don't force another layout of the tab list.
     readonly UISettings systemUi = new();
     bool MotionEnabled => !state.ReduceMotion && systemUi.AnimationsEnabled;
-    void Fade(UIElement element) => Reveal(element, 0, 0, 200);
+    void Fade(UIElement element) => Reveal(element, 0, 0, 105, .72f);
     void Reveal(UIElement element, float x, float y, int milliseconds, float from = .36f)
     {
         if (!MotionEnabled)

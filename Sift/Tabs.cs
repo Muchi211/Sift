@@ -63,7 +63,8 @@ internal sealed partial class BrowserWindow
                 return;
             }
         }
-        side.Padding = new(8, 4, 3, 6);
+        side.Padding = new(8, 5, 3, 7);
+        bool newFooter = bottomTools.Child == null || tabStyle?.Folded != Folded;
         cells.Clear();
         tabStyle = style;
         tabColumn.Children.Clear();
@@ -71,74 +72,112 @@ internal sealed partial class BrowserWindow
         tabFocus = null;
         scrolledTo = Guid.Empty;
         spaceButton.Child = null;
-        bottomTools.Child = null;
         if (strip.Child is Grid previous)
             previous.Children.Clear();
         if (top)
         {
-            var line = GridOf([Auto, Star(), Auto, Auto]);
-            line.Padding = new(5, 1, 5, 2);
+            var line = GridOf([Auto, Star(), Auto, Auto, Auto]);
+            line.Padding = new(6, 3, 7, 3);
             line.Add(SpaceSwitch(true));
-            acrossScroll.Content = tabRow;
+            if (!ReferenceEquals(acrossScroll.Content, tabRow))
+                acrossScroll.Content = tabRow;
             line.Add(acrossScroll, 1);
             foreach (var t in Here.Tabs)
                 tabRow.Children.Add(TabRow(t, t.Pinned, true));
             line.Add(Tool("\uE710", "New tab  Ctrl+T", () => NewTab()), 2);
-            line.Add(Tool("\uE70D", "Search tabs and tools  Ctrl+K", () => ShowAddress(true)), 3);
+            line.Add(Tool("\uE721", "Search tabs and tools  Ctrl+K", () => ShowAddress(true)), 3);
+            line.Add(TabLayoutButton(), 4);
             strip.Child = line;
+            bottomTools.Child = null;
         }
         else
         {
-            if (state.Spaces.Count > 1)
-                spaceButton.Child = SpaceSwitch(Folded);
+            if (state.Spaces.Count > 1 && !Folded)
+                spaceButton.Child = SpaceSwitch(false);
             if (Here.Tabs.Any(t => t.Pinned))
             {
-                StackPanel? line = null;
-                int pos = 0, perLine = Folded ? 1 : Math.Max(2, (int)((side.Width - 14) / 64));
+                Grid? line = null;
+                int pos = 0, perLine = Folded ? 1 : Math.Max(2, (int)((side.Width - 12) / 64));
                 foreach (var t in Here.Tabs.Where(t => t.Pinned))
                 {
-                    if (pos++ % perLine == 0)
+                    if (pos % perLine == 0)
                     {
-                        line = Stack(4, true);
-                        line.Margin = new(2, 2, 0, 2);
+                        // Let XAML distribute spare pixels evenly at any display scaling.
+                        line = GridOf(Enumerable.Repeat(Star(), perLine).ToArray());
+                        line.ColumnSpacing = 4;
                         tabColumn.Children.Add(line);
                     }
-                    var item = TabRow(t, true, false);
-                    item.Width = (side.Width - 20 - (perLine - 1) * 4) / perLine;
-                    line!.Children.Add(item);
+                    line!.Add(TabRow(t, true, false), pos++ % perLine);
                 }
                 tabColumn.Children.Add(Rule());
             }
             foreach (var t in Here.Tabs.Where(t => !t.Pinned))
                 tabColumn.Children.Add(TabRow(t, Folded, false));
-            var add = RowLink("\uE710", "New tab", "", () => NewTab(), Folded);
-            add.Height = 30;
-            add.Opacity = .8;
+            var add = RowLink("\uE710", "New tab", "Ctrl+T", () => NewTab(), Folded);
+            add.Height = 32;
             Name(add, "New tab  Ctrl+T");
             tabColumn.Children.Add(add);
-            var foot = Stack(3, !Folded);
-            foot.HorizontalAlignment = Folded ? H.Center : H.Left;
-            foot.Margin = new(0, 4, 0, 0);
-            foot.Children.Add(Tool("\uE9E9", "Settings  Ctrl+,", () => ShowPanel("Settings"), 31, 14));
-            if (state.Spaces.Count == 1 && !Folded)
-            {
-                Button spaces = null!;
-                spaces = Tool("\uE8F1", "Spaces", () => SpaceMenu(spaces), 30, 13);
-                foot.Children.Add(spaces);
-            }
-            foot.Opacity = .78;
-            bottomTools.Child = foot;
+            if (newFooter)
+                bottomTools.Child = SidebarTools(Folded);
         }
         ScrollToCurrent();
     }
+    Button TabLayoutButton()
+    {
+        Button anchor = null!;
+        anchor = Tool("\uE90C", "Tab layout", () => ShowLayouts(anchor), 32, 15);
+        return anchor;
+    }
+    Grid SidebarTools(bool folded)
+    {
+        // One row normally, a two-by-two pad in the compact sidebar. Keep
+        // all four actions outside the scroller, even with dozens of tabs.
+        var tools = folded ? GridOf([Star(), Star()], [Auto, Auto]) : GridOf([Star(3), Star(), Star(), Star()]);
+        tools.BorderBrush = Line;
+        tools.BorderThickness = new(0, 1, 0, 0);
+        tools.Margin = new(0, 5, 0, 0);
+        tools.Padding = new(0, 5, 0, 0);
+        Button spaces = null!;
+        spaces = Tool("\uE8F1", "Spaces", () => SpaceMenu(spaces));
+        var search = Tool("\uE721", "Search tabs and tools  Ctrl+K", () => ShowAddress(true));
+        var settings = Tool("\uE713", "Settings  Ctrl+,", () => ShowPanel("Settings"));
+        if (!folded)
+        {
+            var label = GridOf([Px(16), Star()]);
+            label.Add(Icon("\uE713", 15, Muted));
+            label.Add(Text("Settings", 13, Ink), 1).Margin = new(6, 0, 0, 0);
+            settings.Content = label;
+            settings.Padding = new(5, 0, 0, 0);
+            settings.HorizontalContentAlignment = H.Stretch;
+        }
+        var buttons = new[] { settings, search, spaces, TabLayoutButton() };
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            var button = buttons[i];
+            button.Width = double.NaN;
+            button.Height = 32;
+            if (button.Content is FontIcon icon) icon.Foreground = Muted;
+            tools.Add(button, folded ? i % 2 : i, folded ? i / 2 : 0);
+        }
+        return tools;
+    }
     void ScrollToCurrent()
     {
-        if (Current.Id != scrolledTo && tabFocus != null)
+        if (full || Current.Id == scrolledTo || tabFocus is not { } el)
+            return;
+        scrolledTo = Current.Id;
+        void BringIntoView()
         {
-            scrolledTo = Current.Id;
-            var el = tabFocus;
-            DispatcherQueue.TryEnqueue(() => { if (el.IsLoaded && el == tabFocus) el.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false }); });
+            if (!quitting && !full && el.IsLoaded && el == tabFocus)
+                el.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
         }
+        void AfterLoad(object sender, RoutedEventArgs args)
+        {
+            el.Loaded -= AfterLoad;
+            BringIntoView();
+        }
+        if (el.IsLoaded) DispatcherQueue.TryEnqueue(BringIntoView);
+        else el.Loaded += AfterLoad;
     }
     Border TabRow(BrowserTab t, bool small, bool top)
     {
@@ -182,20 +221,24 @@ internal sealed partial class BrowserWindow
     FrameworkElement SpaceSwitch(bool small)
     {
         var content = GridOf([Auto, Star(), Auto]);
-        content.Add(new Ellipse { Width = 9, Height = 9, Fill = Brush(Tints[Here.Tint]), VerticalAlignment = V.Center, Margin = new(3, 0, 3, 0) });
+        if (state.Spaces.Count > 1)
+            content.Add(new Ellipse { Width = 8, Height = 8, Fill = Brush(Tints[Here.Tint]), VerticalAlignment = V.Center, Margin = new(3, 0, 3, 0) });
+        else
+            content.Add(Icon("\uE8F1", 15, Muted));
         if (!small)
         {
             var n = content.Add(Text(Here.Name, 12, Muted, true), 1);
             n.Margin = new(9, 0, 5, 0);
             content.Add(Icon("\uE70D", 11, Muted), 2);
         }
-        else
+        else if (state.Spaces.Count > 1)
             content.Add(Icon("\uE70D", 9, Muted), 2);
         Button b = null!;
         b = Clickable(content, "Spaces · " + Here.Name, () => SpaceMenu(b), 35);
         b.HorizontalContentAlignment = small ? H.Center : H.Stretch;
         b.Padding = new(small ? 3 : 9, 0, small ? 3 : 10, 0);
-        b.Margin = new(0, 1, 0, 3);
+        b.MinWidth = 34;
+        b.Margin = small ? new(0, 0, 3, 0) : new(0, 1, 0, 3);
         return b;
     }
     Button RowLink(string glyph, string title, string hint, Action action, bool small = false)
@@ -204,10 +247,10 @@ internal sealed partial class BrowserWindow
         content.Add(Icon(glyph, 14, Muted));
         if (!small)
         {
-            var label = content.Add(Text(title, 13, Muted), 1);
+            var label = content.Add(Text(title, 13, Ink), 1);
             label.Margin = new(7, 0, 0, 0);
             if (hint != "")
-                content.Add(Text(hint, 11, Faint), 2);
+                content.Add(Text(hint, 12, Muted), 2);
         }
         var b = Clickable(content, title + "  " + hint, action, 34);
         b.HorizontalContentAlignment = small ? H.Center : H.Stretch;
@@ -263,7 +306,7 @@ internal sealed partial class BrowserWindow
         var b = cell.Hit!;
         b.Content = body;
         b.Opacity = p?.Sleeping == true ? .72 : 1;
-        Name(b, t.Label + (t.IsBlank || t.Local ? "" : "\n" + t.Url));
+        Name(b, (t.Pinned ? "Pinned · " : "") + t.Label + (t.IsBlank || t.Local ? "" : "\n" + t.Url));
         Name(cell.Close!, "Close " + t.Label + "    Ctrl+W");
     }
     FrameworkElement BuildTab(Cell cell, BrowserTab t, bool small, bool top)
@@ -311,7 +354,7 @@ internal sealed partial class BrowserWindow
     }
     void TabMenu(Button b, BrowserTab t)
     {
-        MenuFlyout menu = new();
+        SiftMenu menu = new();
         if (!t.Private && !t.Local)
             menu.Option(t.Pinned ? "Unpin tab" : "Pin tab", () => { Here.Pin(t); Changed(); }, "\uE718");
         if (t.LocalPath is string path)
@@ -331,19 +374,16 @@ internal sealed partial class BrowserWindow
         }
         if (state.Spaces.Count > 1)
         {
-            var sub = new MenuFlyoutSubItem { Text = "Move to Space" };
-            foreach (var destination in state.Spaces.Where(s => s != Here))
+            menu.Group("Move to Space", "\uE8F1", sub =>
             {
-                var entry = new MenuFlyoutItem { Text = destination.Name };
-                entry.Click += (_, _) => { state.Move(t, Here, destination); Rebuild(); };
-                sub.Items.Add(entry);
-            }
-            menu.Items.Add(sub);
+                foreach (var destination in state.Spaces.Where(s => s != Here))
+                    sub.Option(destination.Name, () => { state.Move(t, Here, destination); Rebuild(); });
+            });
         }
         menu.Divider();
         menu.Option("Close tab    Ctrl+W", () => CloseTab(t), "\uE711");
         AddTabActions(menu, t);
-        menu.ShowMenu(b);
+        OpenMenu(menu, b, "Tab options");
     }
     void DuplicateTab(BrowserTab tab)
     {
@@ -352,7 +392,7 @@ internal sealed partial class BrowserWindow
         else
             NewTab(tab.Url, tab.Private);
     }
-    void AddTabActions(MenuFlyout menu, BrowserTab tab)
+    void AddTabActions(SiftMenu menu, BrowserTab tab)
     {
         menu.Option("Close other tabs", () => CloseRelatedTabs(tab, false), null, RelatedTabs(tab, false).Any());
         menu.Option(state.TopTabs ? "Close tabs to the right" : "Close tabs below",
@@ -381,7 +421,7 @@ internal sealed partial class BrowserWindow
     }
     void SpaceMenu(Button b)
     {
-        var m = new MenuFlyout();
+        var m = new SiftMenu();
         foreach (var s in state.Spaces)
             m.Option($"{s.Name}    {s.Tabs.Count}", () => SwitchSpace(s), s == Here ? "\uE73E" : null);
         m.Divider();
@@ -392,11 +432,11 @@ internal sealed partial class BrowserWindow
             var dest = state.Spaces.First(s => s != Here);
             m.Option("Merge tabs into " + dest.Name, () => { state.MergeSpace(Here, dest); Rebuild(); });
         }
-        m.ShowMenu(b);
+        OpenMenu(m, b, "Spaces");
     }
     void SplitMenu()
     {
-        MenuFlyout menu = new();
+        SiftMenu menu = new();
         if (Here.Panes.Count > 0)
             menu.Option("Exit split view", () => { Here.Single(); Rebuild(); }, "\uE711");
         menu.Option("Add a new pane    Ctrl+Alt+N", () => AddPane(), "\uE710", Here.Panes.Count < 4);
@@ -405,7 +445,7 @@ internal sealed partial class BrowserWindow
             foreach (var t in Here.Tabs.Except(Here.Visible).Take(14))
                 menu.Option(Navigation.Clean(t.Label, 50), () => AddPane(t));
         }
-        menu.ShowMenu(more);
+        OpenMenu(menu, more, "Split view");
     }
     void SiteMenu()
     {
@@ -415,7 +455,7 @@ internal sealed partial class BrowserWindow
             ShowExtensions();
             return;
         }
-        MenuFlyout m = new();
+        SiftMenu m = new();
         m.Option(host, () => CopyText(Current.Url), "\uE8C8");
         m.Option((pages.GetValueOrDefault(Current.Id)?.Blocked ?? 0) + " blocked on this page", () => { }, null, false);
         var page = pages[Current.Id];
@@ -440,52 +480,56 @@ internal sealed partial class BrowserWindow
         }, "\uEA18", state.ShieldOn && !page.TextMode);
         m.Option("uBlock Origin", ShowExtensions, "\uEA18");
         m.Option("Settings", () => ShowPanel("Settings"), "\uE713");
-        m.ShowMenu(shield);
+        OpenMenu(m, shield, "Site protection");
     }
-    void MainMenu() => BrowserMenu().ShowMenu(more);
-    MenuFlyout BrowserMenu()
+    const string LeftLayout = "Left", CompactLayout = "Compact", TopLayout = "Top";
+    string ChosenLayout => state.TopTabs ? TopLayout : state.Folded ? CompactLayout : LeftLayout;
+    void ChooseLayout(string mode)
     {
-        MenuFlyout m = new();
-        void Group(string name, string glyph, Action<MenuFlyout> fill)
+        state.TopTabs = mode == TopLayout;
+        state.Folded = mode == CompactLayout;
+        RenderTabs();
+        LayoutPages();
+        Dirty();
+        if (compact && mode == LeftLayout) Notify("Widen the window to see full tab titles.");
+    }
+    void ShowLayouts(Button anchor)
+    {
+        SiftMenu menu = new();
+        foreach (var (mode, label, icon) in new[] {
+            (LeftLayout, "Left sidebar", "\uE8A0"), (CompactLayout, "Compact sidebar", "\uE700"),
+            (TopLayout, "Tabs on top", "\uE8A9") })
+            menu.Option(label, () => ChooseLayout(mode), ChosenLayout == mode ? "\uE73E" : icon);
+        OpenMenu(menu, anchor, "Tab layout");
+    }
+
+    SiftMenu BrowserMenu()
+    {
+        SiftMenu m = new();
+        m.Option("New tab    Ctrl+T", () => NewTab(), "\uE710");
+        m.Option("Private tab    Ctrl+Shift+N", () => NewTab("", true), "\uE72E");
+        m.Option("Open files    Ctrl+O", ChooseFiles, "\uE8E5");
+        m.Option("Search tabs and tools    Ctrl+K", () => ShowAddress(true), "\uE721");
+        m.Divider();
+        m.Option("Bookmarks    Ctrl+Shift+B", () => ShowPanel("Bookmarks"), "\uE734");
+        m.Option("History    Ctrl+H", () => ShowPanel("History"), "\uE81C");
+        m.Option("Downloads    Ctrl+J", ShowDownloads, "\uE896");
+        m.Divider();
+        m.Group("Tabs and layout", "\uE8A9", group =>
         {
-            var part = new MenuFlyout();
-            fill(part);
-            var sub = new MenuFlyoutSubItem { Text = name, Icon = new FontIcon { Glyph = glyph, FontSize = 15 } };
-            foreach (var option in part.Items.ToArray())
-            {
-                part.Items.Remove(option);
-                sub.Items.Add(option);
-            }
-            m.Items.Add(sub);
-        }
-        m.Option("New regular tab    Ctrl+N", () => NewTab("", false), "\uE710");
-        m.Option("New private tab    Ctrl+Shift+N", () => NewTab("", true), "\uE72E");
-        m.Option("Close tab    Ctrl+W", () => CloseTab(Current), "\uE711");
-        Group("Tabs and layout", "\uE8A9", group =>
-        {
-            group.Option("Search tabs and tools    Ctrl+K", () => ShowAddress(true), "\uE721");
-            group.Option(state.TopTabs ? "Vertical tabs" : "Horizontal tabs", () => { state.TopTabs = !state.TopTabs; Rebuild(); });
-            group.Option("Spaces", () => DispatcherQueue.TryEnqueue(() => SpaceMenu(more)), "\uE8F1");
-            group.Option("Split view", () => DispatcherQueue.TryEnqueue(SplitMenu), "\uE8A9");
+            group.Option("Tab layout    " + ChosenLayout, () => ShowLayouts(more), "\uE90C");
+            group.Option("Spaces", () => SpaceMenu(more), "\uE8F1");
+            group.Option("Split view", SplitMenu, "\uE8A9");
             group.Option("Full screen    F11", ToggleFull, "\uE740");
             group.Divider();
+            group.Option("New regular tab    Ctrl+N", () => NewTab("", false), "\uE710");
+            group.Option("Bookmark regular tabs    Ctrl+Shift+D", BookmarkTabs, "\uE735", Here.Tabs.Any(CanBookmarkTab));
+            group.Option("Close tab    Ctrl+W", () => CloseTab(Current), "\uE711");
             AddTabActions(group, Current);
         });
-        m.Divider();
-        m.Option("Open files    Ctrl+O", ChooseFiles, "\uE8E5");
-        m.Option("Downloads    Ctrl+J", ShowDownloads, "\uE896");
-        Group("Bookmarks", "\uE734", group =>
-        {
-            group.Option("Manage bookmarks    Ctrl+Shift+B", () => ShowPanel("Bookmarks"), "\uE8D5");
-            group.Option("Add a bookmark", () => BookmarkEditor(null), "\uE710");
-            if (!Current.IsBlank && !Current.Local)
-                group.Option(state.Bookmarks.Any(x => x.Url == Current.Url) ? "Remove bookmark    Ctrl+D" : "Bookmark page    Ctrl+D", ToggleBookmark, "\uE734");
-            group.Option("Bookmark regular tabs    Ctrl+Shift+D", BookmarkTabs, "\uE735", Here.Tabs.Any(CanBookmarkTab));
-        });
-        m.Option("History    Ctrl+H", () => ShowPanel("History"), "\uE81C");
         if (!Current.IsBlank)
         {
-            Group("Page tools", "\uE721", group =>
+            m.Group("Page tools", "\uE7C3", group =>
             {
                 group.Option("Find on page    Ctrl+F", FindOnPage, "\uE721", CanFind);
                 group.Option("Zoom in    Ctrl++", () => ChangeZoom(1), "\uE8A3", CanZoom);
@@ -496,6 +540,7 @@ internal sealed partial class BrowserWindow
                 {
                     group.Option("Copy address    Ctrl+Shift+L", CopyAddress, "\uE8C8");
                     group.Option("Reading mode    Ctrl+Shift+R", () => ToggleReader(Current), "\uE736");
+                    group.Option(state.Bookmarks.Any(x => x.Url == Current.Url) ? "Remove bookmark    Ctrl+D" : "Bookmark page    Ctrl+D", ToggleBookmark, "\uE734");
                 }
                 group.Option("Home    Alt+Home", GoHome, "\uE80F");
                 group.Option("Reload or stop    Ctrl+R", Reload, "\uE72C");
@@ -503,7 +548,7 @@ internal sealed partial class BrowserWindow
                 group.Option("Forward    Alt+Right", () => Travel(1), "\uE72A", forward.IsEnabled);
             });
         }
-        Group("Extensions", "\uEA18", group =>
+        m.Group("Extensions", "\uEA18", group =>
         {
             group.Option("uBlock Origin", ShowExtensions, "\uEA18");
             group.Option("NoMusic    Ctrl+Alt+F", ShowNoMusic, "\uE767");
@@ -512,7 +557,12 @@ internal sealed partial class BrowserWindow
         m.Option("Profiles    Ctrl+Shift+M", ShowProfiles, "\uE77B");
         m.Option("iCloud Passwords    Ctrl+Shift+P", OpenPasswords, "\uE72E");
         m.Divider();
-        m.Option(Night ? "Switch to light mode    Ctrl+Shift+U" : "Switch to dark mode    Ctrl+Shift+U", ToggleAppearance, Night ? "\uE706" : "\uE708");
+        m.Group("Appearance", Night ? "\uE708" : "\uE706", options =>
+        {
+            foreach (var (mode, glyph) in ThemeModes)
+                options.Option(mode == "System" ? "System (follow Windows)" : mode,
+                    () => ChooseAppearance(mode), state.Theme == mode ? "\uE73E" : glyph);
+        });
         m.Option("Settings    Ctrl+,", () => ShowPanel("Settings"), "\uE713");
         m.Option("Check for updates", OpenUpdates, "\uE895");
         return m;

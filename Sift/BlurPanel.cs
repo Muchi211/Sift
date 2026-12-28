@@ -97,9 +97,9 @@ internal sealed partial class BrowserWindow
             var remove = LabelButton("Remove extension", () => { });
             remove.Click += (_, _) =>
             {
-                var confirm = new MenuFlyout();
+                var confirm = new SiftMenu();
                 confirm.Option("Unregister from this profile", () => BlurAction("remove"));
-                confirm.ShowMenu(remove);
+                OpenMenu(confirm, remove, "Confirm");
             };
             body.Children.Add(remove);
         }
@@ -109,9 +109,8 @@ internal sealed partial class BrowserWindow
         body.Children.Add(Text("Sift media cover", 15, Ink, true));
         body.Children.Add(Prose("An independent option for private and regular tabs. Blurs or hides common images and videos without identifying people. Some site backgrounds and players can remain visible.", 12));
         string[] options = ["Off", "Blur media", "Hide media"];
-        var pick = new ComboBox { ItemsSource = options, SelectedIndex = state.MediaMask, IsEnabled = !blurBusy, HorizontalAlignment = H.Stretch };
-        Name(pick, "Sift media cover", false);
-        pick.SelectionChanged += (_, _) => { if (pick.SelectedIndex is >= 0 and <= 2) ChangeMask(pick.SelectedIndex); };
+        var pick = ChoiceButton("Cover", options, options[state.MediaMask], value => ChangeMask(Array.IndexOf(options, value)));
+        pick.IsEnabled = !blurBusy;
         body.Children.Add(pick);
         body.Children.Add(RowLink("\uE946", "Sources and licenses", "", ShowNotices));
         Pop("HaramBlur", panel, close);

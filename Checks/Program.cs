@@ -29,13 +29,21 @@ try
     await FeedChecks.Run(dir, Check, args.Contains("--live-release"));
     var ordered = new Session();
     ordered.Normalize();
-    Check("Light, persistent regular profile with history off", ordered.Theme == "Light" && !ordered.PrivateByDefault && !ordered.Remember && !ordered.Restore);
-    ordered.Theme = "System";
-    ordered.Normalize();
-    Check("Respect later system theme choice", ordered.Theme == "System");
-    var dark = new Session { Theme = "Dark" };
-    dark.Normalize();
-    Check("Keep explicit dark choice", dark.Theme == "Dark");
+    Check("New regular profiles follow Windows with history off", ordered.Theme == "System" && !ordered.PrivateByDefault && !ordered.Remember && !ordered.Restore);
+    var themes = new SessionStore(Path.Combine(dir, "theme-profiles"));
+    Check("Empty profile starts in System mode", themes.Load().Theme == "System");
+    foreach (var choice in new[] { "Light", "Dark", "System" })
+    {
+        var legacy = new Session { Theme = choice, SearchPreferencesVersion = 1 };
+        themes.Save(legacy);
+        var migrated = themes.Load();
+        Check(choice + " mode survives the search preference migration", migrated.Theme == choice && migrated.SearchPreferencesVersion >= 2);
+        themes.Save(migrated);
+        Check(choice + " mode survives the next launch", themes.Load().Theme == choice);
+    }
+    var invalidTheme = new Session { Theme = "Unsupported" };
+    invalidTheme.Normalize();
+    Check("Unknown appearance falls back to Windows", invalidTheme.Theme == "System");
     Check("FQDN and path", Navigation.Resolve(" example.org/abc ") == "https://example.org/abc");
     Check("HTTP", Navigation.Resolve("http://example.org") == "http://example.org/");
     Check("localhost", Navigation.Resolve("localhost:4000/foo") == "http://localhost:4000/foo");

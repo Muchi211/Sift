@@ -17,7 +17,7 @@ internal sealed partial class BrowserWindow
         Button engine = null!;
         engine = bar.Add(Tool(p.Tab.Private ? "\uE72E" : "\uE721", (p.Tab.Private ? "Private tab · " : "") + state.Engine + " · Search and display options", () =>
         {
-            var menu = new MenuFlyout();
+            var menu = new SiftMenu();
             foreach (var provider in Navigation.Engines.Keys)
                 menu.Option(provider, () => { state.Engine = provider; Dirty(); RefreshBlanks(); }, provider == state.Engine ? "\uE73E" : null);
             menu.Divider();
@@ -25,7 +25,7 @@ internal sealed partial class BrowserWindow
             menu.Option("Text view", () => { state.TextFirst = true; Dirty(); RefreshBlanks(); }, state.TextFirst ? "\uE73E" : null);
             menu.Divider();
             menu.Option(p.Tab.Private ? "New regular tab    Ctrl+N" : "New private tab    Ctrl+Shift+N", () => NewTab("", !p.Tab.Private));
-            menu.ShowMenu(engine);
+            OpenMenu(menu, engine, "Search options");
         }, 31, 16));
         ((FontIcon)engine.Content).Foreground = Muted;
         var input = bar.Add(new TextBox
@@ -48,7 +48,7 @@ internal sealed partial class BrowserWindow
         Name(input, "Search or enter an address", false);
         var enter = bar.Add(Tool("\uE72A", "Open  Enter", () => { FocusPane(p.Tab); Go(input.Text); }, 32), 2);
         enter.Visible(input.Text.Trim().Length > 0);
-        var box = new Border { Child = bar, Height = 54, CornerRadius = new(15), Shadow = new ThemeShadow(), Translation = new(0, 0, 8), Background = Ground, BorderBrush = Line, BorderThickness = new(1) };
+        var box = new Border { Child = bar, Height = 54, CornerRadius = new(15), Background = Ground, BorderBrush = Line, BorderThickness = new(1) };
         var suggestions = Stack(1);
         suggestions.Visible(false);
         // Keep the field fixed while local matches appear below it.
@@ -61,7 +61,10 @@ internal sealed partial class BrowserWindow
             wordmark.Children.Add(new Image { Source = NewTabMark, Width = 32, Height = 32 });
         wordmark.Children.Add(Text(p.Tab.Private ? "Private tab" : "Sift", 23, Ink, true));
         center.Children.Add(wordmark);
-        center.Children.Add(box);
+        var field = GridOf();
+        field.Add(Backdrop(15, 8));
+        field.Add(box);
+        center.Children.Add(field);
         var below = Stack(8);
         below.Margin = new(0, 9, 0, 0);
         below.Children.Add(suggestions);
@@ -169,6 +172,7 @@ internal sealed partial class BrowserWindow
     }
     void Dismiss(bool focus = true)
     {
+        CloseMenu();
         if (overlay == null)
             return;
         HideDashboard();
@@ -183,6 +187,7 @@ internal sealed partial class BrowserWindow
     }
     void Pop(string type, FrameworkElement body, Control? focus = null)
     {
+        CloseMenu();
         DismissFind();
         if (overlay == "Extension options" && type != overlay)
             HideDashboard();
@@ -194,20 +199,15 @@ internal sealed partial class BrowserWindow
         sheet.BorderBrush = Line;
         sheet.BorderThickness = new(1);
         sheet.CornerRadius = new(14);
-        sheet.Shadow = new ThemeShadow();
-        sheet.Translation = new(0, 0, 26);
-        sheet.TabFocusNavigation = KeyboardNavigationMode.Cycle;
-        shade.Visible(true);
+        sheet.TabFocusNavigation = ModalSheet ? KeyboardNavigationMode.Cycle : KeyboardNavigationMode.Local;
+        shade.Visible(ModalSheet);
         sheet.Visible(true);
         PlaceOverlay();
-        if (type is "Address" or "Tabs" or "Space" or "Profile editor")
-            Reveal(sheet, 0, 7, 160);
-        else
-            Reveal(sheet, 10, 0, 160);
+        Fade(sheet);
         if (focus != null)
             DispatcherQueue.TryEnqueue(() =>
             {
-                if (overlayVersion != version)
+                if (overlayVersion != version || MenuOpen)
                     return;
                 focus.Focus(FocusState.Programmatic);
                 if (focus is TextBox box)
@@ -217,11 +217,11 @@ internal sealed partial class BrowserWindow
     void PlaceOverlay()
     {
         bool address = overlay is "Address" or "Tabs";
-        bool dialog = overlay is "Space" or "Profile editor" or "Edit link" or "Close warning";
+        bool dialog = ModalSheet;
         sheet.HorizontalAlignment = address || dialog ? H.Center : H.Right;
         sheet.VerticalAlignment = address ? V.Top : dialog ? V.Center : V.Stretch;
-        double top = address ? Math.Clamp(root.ActualHeight * .165, 49, 140) : full ? 12 : 52;
-        sheet.Width = Math.Max(150, Math.Min(overlay == "Extension options" ? 1100 : overlay == "Notices" ? 630 : address ? 560 : dialog ? 390 : 410, root.ActualWidth - 26));
+        double top = address ? Math.Clamp(root.ActualHeight * .165, 49, 140) : full ? 12 : 48;
+        sheet.Width = Math.Max(150, Math.Min(overlay == "Extension options" ? 1100 : overlay == "Notices" ? 630 : address ? 560 : dialog ? 390 : overlay == "Settings" ? 444 : 410, root.ActualWidth - 26));
         sheet.MaxHeight = Math.Max(100, root.ActualHeight - top - 22);
         sheet.Margin = new(12, top, 12, 14);
     }
@@ -333,6 +333,8 @@ internal sealed partial class BrowserWindow
                 ToolMatch("Dark mode", "Appearance", "\uE708", () => ChooseAppearance("Dark"));
                 ToolMatch("Light mode", "Appearance", "\uE706", () => ChooseAppearance("Light"));
                 ToolMatch("System theme", "Appearance", "\uE7F4", () => ChooseAppearance("System"));
+                ToolMatch("Default browser", "Windows default apps", "\uE774", OpenDefaultApps);
+                ToolMatch("Tab layout", "Compact sidebar", "\uE90C", () => ShowLayouts(more));
                 ToolMatch("Settings", "Ctrl+,", "\uE713", () => ShowPanel("Settings"));
                 ToolMatch("Bookmarks", "Ctrl+Shift+B", "\uE734", () => ShowPanel("Bookmarks"));
                 ToolMatch("Downloads", "Ctrl+J", "\uE896", ShowDownloads);

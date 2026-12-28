@@ -236,11 +236,9 @@ public sealed class Session
         }
         ProfileDefaultsVersion = Math.Max(ProfileDefaultsVersion, 1);
         if (!Navigation.Web(HomePage)) HomePage = "";
-        // Apply the requested Google preference once, then respect future edits.
-        if (SearchPreferencesVersion < 2 && Theme == "System")
-            Theme = "Light";
         if (MediaMask is < 0 or > 2)
             MediaMask = 0;
+        // Search preference migration must leave the profile's appearance alone.
         if (SearchPreferencesVersion < 2 || Engine == null || !Navigation.Engines.ContainsKey(Engine))
             Engine = "Google";
         SearchPreferencesVersion = Math.Max(SearchPreferencesVersion, 2);

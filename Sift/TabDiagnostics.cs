@@ -28,8 +28,28 @@ internal sealed partial class BrowserWindow
             c.Hit.ActualWidth + c.Close.ActualWidth <= c.Host.ActualWidth + 1 &&
             AutomationProperties.GetName(c.Close).StartsWith("Close "));
 
+        async Task CheckSidebarActions(string action, string panel)
+        {
+            string mode = Folded ? "Compact" : "Wide";
+            var buttons = (bottomTools.Child as Grid)?.Children.OfType<Button>().ToArray() ?? [];
+            Button? Named(string name) => buttons.FirstOrDefault(b => AutomationProperties.GetName(b).StartsWith(name));
+            var settings = Named("Settings");
+            check(mode + " sidebar keeps four distinct accessible actions", buttons.Length == 4 &&
+                buttons.All(b => b is { IsLoaded: true, ActualWidth: >= 24, ActualHeight: >= 28, IsHitTestVisible: true }) &&
+                settings != null && Named("Spaces") != null && Named("Tab layout") != null && Named("Search tabs") != null &&
+                (Folded ? buttons.All(b => b.Content is FontIcon) :
+                    settings.Content is Grid label && label.Children.OfType<TextBlock>().Any(t => t.Text == "Settings")));
+            if (Named(action) is Button target &&
+                FrameworkElementAutomationPeer.CreatePeerForElement(target) is ButtonAutomationPeer peer)
+                peer.Invoke();
+            await PumpUntil(() => overlay == panel);
+            check(mode + " sidebar opens " + panel, overlay == panel && sheet.Child != null);
+            Dismiss(false);
+        }
+
         var first = Current;
         var original = cells.Single(c => c.Tab == first).Hit;
+        var originalTools = bottomTools.Child;
         QueueShortcut(Key.T, ctrl);
         await PumpUntil(() => Current != first);
         var middle = Current;
@@ -43,8 +63,10 @@ internal sealed partial class BrowserWindow
         var secret = Current;
         await Capture("tab-close");
         check("Every vertical tab has a separate, visible close target", VisibleButtons());
+        await CheckSidebarActions("Search tabs", "Tabs");
         await InvokeClose(middle, "Inactive tab closes from its own button");
         check("Closing a background tab keeps selection and sibling controls", Current == secret && cells[0].Hit == original);
+        check("Tab changes reuse sidebar tools", originalTools != null && originalTools == bottomTools.Child);
 
         var pinned = Here.Add();
         Here.Pin(pinned);
@@ -52,6 +74,7 @@ internal sealed partial class BrowserWindow
         Rebuild();
         await Capture("tab-folded");
         check("Pinned and compact tabs retain visible close buttons", VisibleButtons());
+        await CheckSidebarActions("Settings", "Settings");
         await InvokeClose(pinned, "Pinned tab closes from the compact sidebar");
         state.Folded = false;
         state.TopTabs = true;

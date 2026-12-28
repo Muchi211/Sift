@@ -1,6 +1,6 @@
 # Sift for Windows
 
-Sift 0.4.0 is an independent Windows browser preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. [Download the latest release](https://github.com/Muchi211/Sift/releases/latest). No account is needed.
+Sift 0.5.0 is an independent Windows browser preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. [Download the latest release](https://github.com/Muchi211/Sift/releases/latest). No account is needed.
 
 The setup ZIP contains the per-user Windows installer. Close Sift, extract the files, run the MSI and open Sift from Start. The portable version runs from its own extracted folder. Windows binaries are unsigned. The app separately verifies its update packages.
 
@@ -9,6 +9,14 @@ The setup ZIP contains the per-user Windows installer. Close Sift, extract the f
 **Website sign-ins.** Regular tabs are the default. They use the same local website profile after a tab closes. Persistent cookies can survive browser restarts until the site expires or revokes them. Sift never copies temporary cookies into permanent storage. Press Ctrl+Shift+N for a private tab. Sift history and tab restore start off.
 
 Read [Start-here.txt](Start-here.txt) for the controls, storage locations and current limitations. Treat the preview as experimental. WebView2 was detected on the build machine, but its page controller returned `0x8000FFFF` during isolated tests. The separate text reader did search the live web and open public pages. Full browsing, WebView2 site data isolation and extension execution need validation in a normal Windows desktop session.
+
+## Menus and Windows defaults
+
+Open **⋯** or press **Alt+F** or **F10**. Click a group to see its actions in place, use Back to return, or press Escape to close. The keyboard also supports the arrow keys and Enter. You can switch directly from a panel to a tab or another toolbar action. Settings search spans General, Tabs, Privacy and Tools.
+
+**Default browser.** Install the MSI or upgrade the installed version. Open **Settings → General → Default browser** or search for `default browser` with **Ctrl+K**. In Windows Default apps, choose **Sift** and **Set default**. If Windows lists individual protocols, choose Sift for HTTP and HTTPS. You can also select it for .htm and .html files, which open in the restricted local viewer. The MSI registers Sift as an option for the current user. Windows keeps your current choices until you change them. A portable copy cannot register itself. Links open in your startup profile and use that profile’s default privacy mode.
+
+**System theme.** New profiles follow Windows. Existing profiles keep their saved preference. Choose **⋯ → Appearance → System** to follow Windows again. Right-clicking the toolbar moon or sun also opens all three choices.
 
 ## The Windows interface
 
@@ -64,7 +72,7 @@ dotnet tool install wix --tool-path ./tools --version 5.0.2 --allow-roll-forward
 ./Packaging/Build.ps1 -Destination ./artifacts-setup -Wix ./tools/wix.exe
 ```
 
-The unsigned MSI targets the current Windows user. It installs under `%LOCALAPPDATA%\SiftBrowserApp`, adds a Start menu shortcut and leaves default browser settings alone. App data under `%LOCALAPPDATA%\SiftBrowser` is separate. Both portable and installed builds use the same local profile collection.
+The unsigned MSI targets the current Windows user. It installs under `%LOCALAPPDATA%\SiftBrowserApp`, adds a Start menu shortcut and registers Sift as an available browser for the current Windows user. App data under `%LOCALAPPDATA%\SiftBrowser` is separate. Both portable and installed builds use the same local profile collection.
 
 ## Test
 

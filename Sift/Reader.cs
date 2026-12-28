@@ -168,12 +168,12 @@ internal sealed partial class BrowserWindow
                 b.RightTapped += (_, e) =>
                 {
                     e.Handled = true;
-                    var menu = new MenuFlyout();
+                    var menu = new SiftMenu();
                     menu.Option("Open in new tab", () => NewTab(item.Link, page.Tab.Private), "\uE710");
                     menu.Option("Copy link", () => CopyText(item.Link), "\uE8C8");
                     if (LinkDownload.Suggested(item.Link) != null)
                         menu.Option("Download link", () => { FocusPane(page.Tab); DownloadLink(item.Link); }, "\uE896");
-                    menu.ShowMenu(b);
+                    OpenMenu(menu, b, "Link options");
                 };
                 content.Children.Add(b);
                 continue;

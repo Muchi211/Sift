@@ -2,6 +2,8 @@ namespace Sift;
 
 internal sealed partial class BrowserWindow
 {
+    static readonly (string Name, string Glyph)[] ThemeModes =
+        [("Light", "\uE706"), ("Dark", "\uE708"), ("System", "\uE7F4")];
     Grid? appearanceChoices;
 
     static ElementTheme WindowTheme(string theme) => theme switch
@@ -48,7 +50,22 @@ internal sealed partial class BrowserWindow
 
     void ToggleAppearance() => ChooseAppearance(Night ? "Light" : "Dark");
 
-    Button AppearanceButton() => Tool("\uE708", "Switch to dark mode  Ctrl+Shift+U", ToggleAppearance);
+    Button AppearanceButton()
+    {
+        var button = Tool("\uE708", "Switch to dark mode  Ctrl+Shift+U", ToggleAppearance);
+        button.RightTapped += (_, e) =>
+        {
+            e.Handled = true;
+            var menu = new SiftMenu();
+            foreach (var (theme, glyph) in ThemeModes)
+            {
+                var label = theme == "System" ? "System (follow Windows)" : theme;
+                menu.Option(label, () => ChooseAppearance(theme), state.Theme == theme ? "\uE73E" : glyph, true);
+            }
+            OpenMenu(menu, button, "Appearance");
+        };
+        return button;
+    }
 
     Grid AppearanceOptions()
     {
@@ -69,9 +86,8 @@ internal sealed partial class BrowserWindow
             button.BorderThickness = new(1);
             button.Padding = new(3, 0, 3, 0);
         }
-        AddChoice(0, "Light", "\uE706");
-        AddChoice(1, "Dark", "\uE708");
-        AddChoice(2, "System", "\uE7F4");
+        for (int i = 0; i < ThemeModes.Length; i++)
+            AddChoice(i, ThemeModes[i].Name, ThemeModes[i].Glyph);
         appearanceChoices = row;
         row.Unloaded += (_, _) => { if (appearanceChoices == row) appearanceChoices = null; };
         RefreshAppearance();
@@ -83,7 +99,8 @@ internal sealed partial class BrowserWindow
         if (appearanceToggle.Content is FontIcon icon)
         {
             icon.Glyph = Night ? "\uE706" : "\uE708";
-            Name(appearanceToggle, Night ? "Switch to light mode  Ctrl+Shift+U" : "Switch to dark mode  Ctrl+Shift+U");
+            var label = Night ? "Switch to light mode" : "Switch to dark mode";
+            Name(appearanceToggle, label + "  Ctrl+Shift+U\nRight-click for Light, Dark or System");
         }
         if (appearanceChoices == null)
             return;

@@ -84,7 +84,7 @@ internal sealed partial class BrowserWindow : Window
         refresh = head.Add(Tool("\uE72C", "Reload  Ctrl+R", Reload), 3);
         homeButton = head.Add(Tool("\uE80F", "Home  Alt+Home", GoHome), 4);
         var titleZone = head.Add(GridOf([Star(), Auto, Star()]), 5);
-        titleZone.Add(drag);
+        titleZone.Add(drag, 0, 0, 3);
         location = titleZone.Add(Clickable("", "Address  Ctrl+L", () => ShowAddress(), 31), 1);
         location.CornerRadius = new(9);
         location.Margin = new(6, 0, 6, 0);
@@ -96,7 +96,7 @@ internal sealed partial class BrowserWindow : Window
         downloadButton = head.Add(Tool("\uE896", "Downloads  Ctrl+J", () => ShowPanel("Downloads")), 8);
         appearanceToggle = head.Add(AppearanceButton(), 9);
         profileButton = head.Add(Tool("\uE77B", "Profiles", ShowProfiles), 10);
-        more = head.Add(Tool("\uE712", "More options", MainMenu), 11);
+        more = head.Add(Tool("\uE712", "Menu  Alt+F", MainMenu), 11);
         head.Add(progress, 0, 0, 12);
         SetupFullScreenExit();
         layout.Add(side, 0, 2);
@@ -114,8 +114,9 @@ internal sealed partial class BrowserWindow : Window
         root.Add(shade);
         shade.Visible(false);
         shade.PointerPressed += (_, e) => { e.Handled = true; Dismiss(); };
-        root.Add(sheet);
+        AddLayer(sheet);
         sheet.Visible(false);
+        SetupMenus();
         root.Add(toast);
         toast.Visible(false);
         toast.IsHitTestVisible = false;
@@ -127,8 +128,7 @@ internal sealed partial class BrowserWindow : Window
         toast.MaxWidth = 600;
         Content = root;
         EnableFileDrops();
-        if (customBar)
-            SetTitleBar(drag);
+        SetupToolbarInput();
         root.RequestedTheme = WindowTheme(state.Theme);
         root.ActualThemeChanged += (_, _) => { if (ready && !quitting) Paint(); };
         root.Loaded += RootLoaded;
@@ -150,6 +150,7 @@ internal sealed partial class BrowserWindow : Window
             }
             if (overlay != null)
                 PlaceOverlay();
+            if (MenuOpen) PlaceMenu();
         };
         AppWindow.Closing += (_, e) =>
         {
@@ -253,6 +254,7 @@ internal sealed partial class BrowserWindow : Window
         location.Width = Math.Clamp(available - 32 * (root.ActualWidth >= 720 ? 11 : root.ActualWidth >= 635 ? 9 : root.ActualWidth >= 520 ? 7 : 5) - 82, 52, 514);
         appearanceToggle.Visible(root.ActualWidth >= 480);
         homeButton.Visible(root.ActualWidth >= 720);
+        QueueToolbarInput();
     }
     void RenderBar()
     {
@@ -296,6 +298,7 @@ internal sealed partial class BrowserWindow : Window
         Set(back, "\uE72B", Ink);
         Set(forward, "\uE72A", Ink);
         Set(homeButton, "\uE80F", Ink);
+        QueueToolbarInput();
         if (!has) return;
         Set(refresh, loading && !t.Local ? "\uE711" : "\uE72C", Ink);
         Name(refresh, loading && !t.Local ? "Stop loading  Esc" : "Reload  Ctrl+R");

@@ -44,7 +44,10 @@ internal sealed partial class BrowserWindow
             state.PrivateByDefault = true;
             NewTab();
             var testPrivate = Current;
-            Verify("Default minimalist light appearance", !Night && state.Theme == "Light");
+            Verify("New profiles follow the Windows appearance", state.Theme == "System" &&
+                root.RequestedTheme == ElementTheme.Default && Night == (root.ActualTheme == ElementTheme.Dark));
+            ChooseAppearance("Light");
+            await Until(() => root.ActualTheme == ElementTheme.Light && !Night, 2);
             Verify("New tabs can default to private", testPrivate.Private && testPrivate.Label == "Private tab");
             Verify("Minimal private window", location.Visibility == Visibility.Collapsed && shield.Visibility == Visibility.Collapsed && refresh.Visibility == Visibility.Collapsed);
             await Capture("private");
@@ -71,7 +74,7 @@ internal sealed partial class BrowserWindow
                 originalInput.Text = "";
             }
             var menu = BrowserMenu();
-            Verify("Browser menu groups tools and includes updates", menu.Items.OfType<MenuFlyoutSubItem>().Any(s => s.Text == "Extensions" && s.Items.Count == 3) && menu.Items.OfType<MenuFlyoutItem>().Any(i => i.Text == "Check for updates"));
+            Verify("Browser menu groups tools and includes updates", menu.Items.Any(s => s.Text == "Extensions" && s.Child?.Items.Count == 3) && menu.Items.Any(i => i.Text == "Check for updates"));
             NewTab("", false);
             Verify("Regular sign-in tab allowed alongside private tab", !Current.Private && Here.Tabs.Contains(testPrivate));
             CloseTab(Current);
@@ -80,7 +83,9 @@ internal sealed partial class BrowserWindow
             await Capture("new");
             await TabTests(Verify);
             await WorkbenchTests(Verify);
+            await MenuTests(Verify);
             await PageToolTests(Verify);
+            await WindowsDefaultTests(Verify);
             await FileTests(Verify);
             var initial = Current;
             var web = pages[initial.Id];
@@ -343,12 +348,12 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 4, 0));
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 5, 0));
             {
                 var originalTab = Current;
                 NoteRelease(InstalledVersion);
                 Verify("Release check identifies the installed version", githubVersion == InstalledVersion && updateNote.Contains("up to date"));
-                NoteRelease(new Version(0, 4, 1));
+                NoteRelease(new Version(InstalledVersion.Major, InstalledVersion.Minor, InstalledVersion.Build + 1));
                 ShowUpdates();
                 Verify("Public release offered without navigating a tab", githubVersion > InstalledVersion && overlay == "Updates" && readyVersion == null && Current == originalTab);
                 pendingVersion = githubVersion;
@@ -369,7 +374,7 @@ internal sealed partial class BrowserWindow
                     Dismiss();
                     await VerifyPackage(args[at + 1], InstalledVersion);
                     Verify("Verified background ZIP leaves current tab in place", overlay == null && readyVersion == null && updateNote.Contains("already have"));
-                    await VerifyPackage(args[at + 1], new Version(0, 4, 1));
+                    await VerifyPackage(args[at + 1], new Version(InstalledVersion.Major, InstalledVersion.Minor, InstalledVersion.Build + 1));
                     Verify("Reject ZIP version different from selected release", readyVersion == null && updateNote.Contains("could not be verified"));
                 }
             }

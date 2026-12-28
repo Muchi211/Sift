@@ -110,9 +110,9 @@ internal sealed partial class BrowserWindow
                 var remove = LabelButton("Remove extension", () => { });
                 remove.Click += (_, _) =>
                 {
-                    var prompt = new MenuFlyout();
+                    var prompt = new SiftMenu();
                     prompt.Option("Unregister and keep local filter", () => MusicAction("remove"));
-                    prompt.ShowMenu(remove);
+                    OpenMenu(prompt, remove, "Confirm");
                 };
                 body.Children.Add(remove);
             }
