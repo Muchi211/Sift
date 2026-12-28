@@ -8,14 +8,26 @@ The setup ZIP contains the per-user Windows installer. Close Sift, extract the f
 
 **Website sign-ins.** Regular tabs are the default. They use the same local website profile after a tab closes. Persistent cookies can survive browser restarts until the site expires or revokes them. Sift never copies temporary cookies into permanent storage. Press Ctrl+Shift+N for a private tab. Sift history and tab restore start off.
 
-Read [Start-here.txt](Start-here.txt) for the controls, storage locations and current limitations. Treat the preview as experimental. WebView2 was detected on the build machine, but its page controller returned `0x8000FFFF` during isolated tests. The separate text reader did search the live web and open public pages. Full browsing, WebView2 site data isolation and extension execution need validation in a normal Windows desktop session.
+Read [Start-here.txt](Start-here.txt) for the controls, storage locations and current limitations. This is a preview. The [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52338346026) passed 33 checks in WebView2 158 using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
 
 ## New in 0.6.0
 
 - **Ctrl+Shift+E** opens Extensions. Review a local Manifest V3 ZIP or folder before adding it to this profile. The same panel opens individual controls for HaramBlur, NoMusic and uBlock Origin.
 - **Ctrl+Alt+B** opens the two media controls. Use **Detected items → Block** for a solid cover over items flagged by HaramBlur. **All media → Block** stops new image and media requests independently.
-- **Ctrl+O** opens the new continuous PDF and image viewer. **Ctrl+F** searches embedded PDF text. The page icon opens a selectable text view for the current page.
+- **Ctrl+O** opens the new continuous PDF and image viewer. **Ctrl+F** searches embedded PDF text. The page icon opens a selectable text view for the current page. Word and EPUB text previews support headings, zoom and search.
 - **Customize start page** is on the pencil button or in Settings. Choose a background, keep up to six local shortcuts or switch to Search only. Regular and private start pages share the layout. Private tabs omit all saved sites.
+
+## Preview
+
+![Sift start page with Google search and the sidebar](Screenshots/new.png)
+
+| Extension manager | Media controls |
+| --- | --- |
+| [![Manage extensions](Screenshots/addons.png)](Screenshots/addons.png) | [![HaramBlur and all-media controls](Screenshots/media-options.png)](Screenshots/media-options.png) |
+| **Search within PDFs** | **English and Arabic documents** |
+| [![Local PDF search](Screenshots/pdf-find.png)](Screenshots/pdf-find.png) | [![Offline document reader](Screenshots/document.png)](Screenshots/document.png) |
+
+These Windows screenshots show example documents and an empty test profile.
 
 ## Menus and Windows defaults
 
@@ -103,6 +115,8 @@ Use `-LiveChecks` with the build script to run those checks as part of a build. 
 For the deterministic YouTube tests, run `node Checks/Media.mjs`. To run the local audio tests too, supply the directory containing NoMusic's verified assets as its first argument. The tests use Node.js 22 or later, a simulated player, pinned worklet code and generated non-musical noise. They never open audio hardware, play a recording or fetch media. These checks are distinct from live YouTube playback.
 
 Use `dotnet run --project Checks -c Release -- --live-release` to test the latest published public update without an account. This verifies and stages it in a temporary directory without installation.
+
+Set `SIFT_TEST_WEBVIEW=1` with `--self-test` for the isolated engine check using only generated pages and a test extension. Leave the variable unset for the full self-test.
 
 The optional Windows self-test below opens off-screen windows with synthetic profiles. It saves its own results, layouts and disposable profile files under `Sift-Diagnostics` beside the executable. Run it only on an extracted test copy. It uses the public examples, DuckDuckGo, IANA and W3C and does not sign in anywhere. The test also creates a tiny offline Manifest V3 fixture in its disposable profile. When WebView2 starts, it exercises registration, options and popup navigation, enable, disable and removal. The exit codes are 0 for success, 1 for failed assertions and 2 for unavailable WebView2 checks. Read the final count in the log as well.
 

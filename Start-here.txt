@@ -85,7 +85,7 @@ The optional original Chrome extension uses active-tab capture, which can be una
 
 Check the connection
 
-Open Settings with Ctrl+, and select Connection check, then Run checks. Full pages and text view are checked independently. The development environment could load real text search results and open links, but could not start the WebView2 page controller. Full page rendering, site sign-ins and extension activation remain unverified in this preview.
+Open Settings with Ctrl+, and select Connection check, then Run checks. Full pages and text view are checked independently. The Windows engine test verified local page rendering, regular and private tab separation, and a sample Chrome extension. Website sign-ins, ad blocking and extension compatibility depend on the site and on the installed WebView2 runtime.
 
 For a public page without scripts or sign-ins, select the icon in a new tab's search field and choose Text view. You can also select Open text view on a page error. For DuckDuckGo searches this uses DuckDuckGo Lite. Change back at any time using the same menu.
 

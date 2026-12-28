@@ -91,6 +91,30 @@ console.log('PASS no player action outside YouTube');
   console.log('PASS media cover timing, blur strength, detector markers, SPA restoration, blanket precedence, cleanup and non-web exclusion');
 }
 
+{
+  const site = {}, extra = {};
+  const document = { adoptedStyleSheets:[site] };
+  class CSSStyleSheet { replaceSync(s) { this.css = s; } }
+  function apply(mode, detected) {
+    vm.runInNewContext(script('MediaMask.js').replace('__SIFT_COVER__',String(mode))
+      .replace('__SIFT_DETECTED__',String(detected)).replace('__SIFT_RADIUS__','26'),
+      {CSSStyleSheet,document,location:{protocol:'https:'}});
+  }
+  apply(0,2);
+  assert.equal(document.adoptedStyleSheets[0],site);
+  assert.match(document.adoptedStyleSheets[1].css,/hb-blur-temp.*brightness\(0\)/);
+  document.adoptedStyleSheets.push(extra);
+  apply(1,0);
+  assert.equal(document.adoptedStyleSheets.length,3);
+  assert.equal(document.adoptedStyleSheets[1],extra);
+  assert.match(document.adoptedStyleSheets[2].css,/blur\(26px\)/);
+  apply(0,0);
+  assert.equal(document.adoptedStyleSheets.length,2);
+  assert.equal(document.adoptedStyleSheets[0],site);
+  assert.equal(document.adoptedStyleSheets[1],extra);
+  console.log('PASS document styles persist across page changes, and disabling the cover preserves site styles');
+}
+
 if (!packagePath) {
   console.log('Provide a local copy of the pinned NoMusic directory for the audio tests.');
   process.exit(0);
