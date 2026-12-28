@@ -6,6 +6,18 @@ namespace Sift;
 internal sealed partial class BrowserWindow
 {
     BrowserTab? dragged;
+    double TabHeight => state.CompactControls ? 30 : 35;
+    void SetCompactControls(bool compactControls)
+    {
+        if (state.CompactControls == compactControls) return;
+        state.CompactControls = compactControls;
+        head.Height = compactControls ? 40 : 46;
+        tabStyle = null;
+        RenderTabs();
+        if (overlay != null) PlaceOverlay();
+        QueueToolbarInput();
+        Dirty();
+    }
     // Keep rows and keyboard focus in place during page loads, switches,
     // theme changes, and routine tab additions and removals.
     readonly record struct TabStyle(Space Space, string Name, int Tint, int Count, bool Top, bool Folded, double Width);
@@ -17,11 +29,31 @@ internal sealed partial class BrowserWindow
         public Button? Hit;
         public Button? Close;
         public TextBlock? Title;
+        public Border Marker = new() { IsHitTestVisible = false, CornerRadius = new(2), Opacity = 0 };
         public bool Selected;
     }
     TabStyle? tabStyle;
     readonly List<Cell> cells = [];
-    Guid lastActive;
+    Cell? lastActive;
+    bool RefreshSelection(BrowserTab previous, BrowserTab current)
+    {
+        if (tabStyle != new TabStyle(Here, Here.Name, Here.Tint, state.Spaces.Count,
+            state.TopTabs, Folded, Folded ? 74 : state.SideWidth) || cells.Count != Here.Tabs.Count ||
+            lastActive?.Tab != previous || lastActive.Last?.Split != false)
+            return false;
+        Cell? target = null;
+        for (int i = 0; i < cells.Count; i++)
+        {
+            var cell = cells[i];
+            if (cell.Tab != Here.Tabs[i] || cell.Pinned != cell.Tab.Pinned) return false;
+            if (cell.Tab == current) target = cell;
+        }
+        if (target == null || target.Selected) return false;
+        RefreshCell(lastActive);
+        RefreshCell(target);
+        ScrollToCurrent();
+        return true;
+    }
     void RenderTabs()
     {
         if (!ready || quitting)
@@ -41,6 +73,7 @@ internal sealed partial class BrowserWindow
                 {
                     var cell = cells[i];
                     if (remaining.Contains(cell.Tab) || cell.Pinned && !top) continue;
+                    if (ReferenceEquals(lastActive, cell)) lastActive = null;
                     (top ? tabRow : tabColumn).Children.Remove(cell.Host);
                     cells.RemoveAt(i);
                 }
@@ -70,6 +103,7 @@ internal sealed partial class BrowserWindow
         tabColumn.Children.Clear();
         tabRow.Children.Clear();
         tabFocus = null;
+        lastActive = null;
         scrolledTo = Guid.Empty;
         spaceButton.Child = null;
         if (strip.Child is Grid previous)
@@ -114,7 +148,7 @@ internal sealed partial class BrowserWindow
             foreach (var t in Here.Tabs.Where(t => !t.Pinned))
                 tabColumn.Children.Add(TabRow(t, Folded, false));
             var add = RowLink("\uE710", "New tab", "Ctrl+T", () => NewTab(), Folded);
-            add.Height = 35;
+            add.Height = TabHeight;
             add.Opacity = .85;
             Name(add, "New tab  Ctrl+T");
             tabColumn.Children.Add(add);
@@ -162,23 +196,35 @@ internal sealed partial class BrowserWindow
         }
         return tools;
     }
+    bool scrollQueued;
     void ScrollToCurrent()
     {
-        if (full || Current.Id == scrolledTo || tabFocus is not { } el)
+        if (full || Here.Active == scrolledTo || tabFocus is not { } el)
             return;
-        scrolledTo = Current.Id;
-        void BringIntoView()
-        {
-            if (!quitting && !full && el.IsLoaded && el == tabFocus)
-                el.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
-        }
+        scrolledTo = Here.Active;
         void AfterLoad(object sender, RoutedEventArgs args)
         {
             el.Loaded -= AfterLoad;
-            BringIntoView();
+            if (el == tabFocus) QueueTabScroll();
         }
-        if (el.IsLoaded) DispatcherQueue.TryEnqueue(BringIntoView);
+        if (el.IsLoaded) QueueTabScroll();
         else el.Loaded += AfterLoad;
+    }
+    void QueueTabScroll()
+    {
+        if (scrollQueued || quitting) return;
+        scrollQueued = DispatcherQueue.TryEnqueue(() =>
+        {
+            scrollQueued = false;
+            if (quitting || full || tabFocus is not { IsLoaded: true } target) return;
+            var viewport = state.TopTabs ? acrossScroll : tabsScroll;
+            var pos = target.TransformToVisual(viewport).TransformPoint(default);
+            double start = state.TopTabs ? pos.X : pos.Y;
+            double end = start + (state.TopTabs ? target.ActualWidth : target.ActualHeight);
+            double size = state.TopTabs ? viewport.ViewportWidth : viewport.ViewportHeight;
+            if (start >= -.5 && end <= size + .5) return;
+            target.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = MotionEnabled && start > -size && end < size * 2 });
+        });
     }
     Border TabRow(BrowserTab t, bool small, bool top)
     {
@@ -204,7 +250,15 @@ internal sealed partial class BrowserWindow
         }
         if (!changed && active == cell.Selected)
             return;
+        bool switched = cell.Selected != active;
         cell.Selected = active;
+        if (switched)
+        {
+            if (cell.Host.IsLoaded && MotionEnabled)
+                cell.Host.BackgroundTransition ??= new BrushTransition { Duration = TimeSpan.FromMilliseconds(115) };
+            else cell.Host.BackgroundTransition = null;
+            cell.Marker.Opacity = active ? 1 : 0;
+        }
         cell.Host.Background = active ? SelectedFill : t.Pinned ? Tile : Clear;
         cell.Host.BorderBrush = badge.Split ? Brush(Tints[Here.Tint], active ? (byte)150 : (byte)55) : active ? ShellEdge : Clear;
         if (cell.Close?.Content is FontIcon icon)
@@ -212,14 +266,12 @@ internal sealed partial class BrowserWindow
         if (cell.Title != null)
         {
             cell.Title.Foreground = active ? Ink : Muted;
-            cell.Title.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         }
         if (active)
         {
             tabFocus = cell.Host;
-            if (lastActive != Guid.Empty && lastActive != t.Id)
-                Reveal(cell.Host, cell.Top ? 0 : 3, cell.Top ? 2 : 0, 140, .78f);
-            lastActive = t.Id;
+            if (switched) GlideMarker(lastActive, cell);
+            lastActive = cell;
         }
     }
     FrameworkElement SpaceSwitch(bool small)
@@ -321,9 +373,17 @@ internal sealed partial class BrowserWindow
         var row = GridOf([Star(), Auto]);
         cell.Host.CornerRadius = new(10);
         cell.Host.BorderThickness = new(1);
+        // The accent is decorative. The text, hit area and close button stay still.
+        var marker = row.Add(cell.Marker, 0, 0, 2);
+        marker.Background = Accent;
+        marker.Width = top ? 23 : 3;
+        marker.Height = top ? 3 : 17;
+        marker.HorizontalAlignment = top ? H.Center : H.Left;
+        marker.VerticalAlignment = top ? V.Bottom : V.Center;
+        Canvas.SetZIndex(marker, 1);
         if (top)
             row.Width = small ? 62 : 184;
-        var b = cell.Hit = row.Add(Clickable("", t.Label, () => Select(t), 35));
+        var b = cell.Hit = row.Add(Clickable("", t.Label, () => Select(t), TabHeight));
         b.HorizontalContentAlignment = H.Stretch;
         b.Padding = small ? new(1, 0, 0, 0) : new(6, 0, 3, 0);
         b.CornerRadius = new(9);
@@ -491,10 +551,12 @@ internal sealed partial class BrowserWindow
     string ChosenLayout => state.TopTabs ? TopLayout : state.Folded ? CompactLayout : LeftLayout;
     void ChooseLayout(string mode)
     {
+        bool changed = mode != ChosenLayout;
         state.TopTabs = mode == TopLayout;
         state.Folded = mode == CompactLayout;
         RenderTabs();
         LayoutPages();
+        if (changed) AnimateLayout();
         Dirty();
         if (compact && mode == LeftLayout) Notify("Widen the window to see full tab titles.");
     }

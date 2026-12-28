@@ -17,30 +17,74 @@ function upstream(name) {
   return bytes;
 }
 
+function events() {
+  const hooks = new Map();
+  return {
+    addEventListener(name, fn) { if (!hooks.has(name)) hooks.set(name,new Set()); hooks.get(name).add(fn); },
+    removeEventListener(name, fn) { hooks.get(name)?.delete(fn); },
+    emit(name) { for (const fn of hooks.get(name)??[]) fn(); },
+    active() { return [...hooks.values()].reduce((count, callbacks) => count+callbacks.size, 0); }
+  };
+}
 function youtube(host) {
-  let ad = false, visible = false, clicks = 0, timer;
-  const movie = { muted: false };
-  const skip = { getAttribute: () => null, getClientRects: () => visible ? [1] : [], click() { clicks++; } };
-  const player = { classList: {contains: token => ad && token === 'ad-showing'},
+  let ad = false, visible = false, clicks = 0, timer, queued, queries = 0, layouts = 0, removed = false;
+  let movie = { muted: false };
+  const skip = { getAttribute: () => null, getClientRects() { layouts++; return visible ? [1] : []; }, click() { clicks++; } };
+  const root = {}, parentNode = {parentNode:root};
+  const player = { isConnected:true, parentNode, classList: {contains: token => ad && token === 'ad-showing'},
     querySelector: selector => selector.includes('button') ? skip : movie };
-  const style = { remove(){} };
+  let current = player;
+  const style = { remove(){removed=true;} };
+  const watchers = [];
   const env = {
-    location: { hostname: host }, window: {addEventListener(){}},
-    document: { createElement: () => style, head: { appendChild(){} }, documentElement: {}, querySelector: () => player },
+    location: { hostname: host }, window: events(),
+    document: { ...events(), createElement: () => style, head: { appendChild(){} }, documentElement: root,
+      querySelector: () => {queries++; return current;} },
     getComputedStyle: () => ({opacity: '1', visibility: 'visible', pointerEvents: 'auto', display: 'block'}),
-    MutationObserver: class { observe(){} disconnect(){} },
-    performance, setInterval: fn => {timer = fn; return 1;}, clearInterval(){}
+    MutationObserver: class {
+      constructor(callback) { this.targets=new Map(); this.callback=callback; watchers.push(this); }
+      observe(target,options) { this.targets.set(target,options); }
+      disconnect() { this.targets.clear(); }
+    },
+    performance,
+    setInterval(fn,ms) { assert.equal(ms,450); assert.ok(!timer); timer=fn; return 1; },
+    clearInterval() { timer=null; },
+    setTimeout(fn) { assert.ok(!queued); queued=fn; return 2; },
+    clearTimeout() { queued=null; }
   };
   vm.runInNewContext(script('YouTube.js'), env);
-  if (!timer) { assert.equal(host,'youtube.com.example.org'); return; }
+  if (!watchers.length) { assert.equal(host,'youtube.com.example.org'); assert.equal(queries,0); return; }
   assert.ok(style.textContent.includes('ytd-ad-slot-renderer'));
+  vm.runInNewContext(script('YouTube.js'),env);
+  assert.equal(watchers.length,2);
+  const [classes,tree]=watchers;
+  assert.equal(classes.targets.get(player).attributeFilter.join(','),'class');
+  assert.ok(!tree.targets.get(root).subtree && !tree.targets.get(root).attributes);
+  const baseline=queries;
+  for (let i=0;i<1000;i++) { tree.callback(); classes.callback(); }
+  assert.equal(queries,baseline); assert.ok(!timer && !queued);
   assert.equal(movie.muted, false);
-  ad = true; timer(); assert.equal(movie.muted,true); assert.equal(clicks,0);
+  ad = true; classes.callback(); assert.equal(movie.muted,true); assert.equal(clicks,0);
   visible = true; skip.disabled = true; timer(); assert.equal(clicks,0);
-  skip.disabled = false; timer(); timer(); assert.equal(clicks,1);
-  ad = false; timer(); assert.equal(movie.muted,false);
-  movie.muted = true; ad = true; timer(); ad = false; timer(); assert.equal(movie.muted,true);
-  console.log('PASS ad mute, visible Skip, duplicate prevention and prior mute state on',host);
+  skip.disabled = false; timer(); const before=layouts; timer(); assert.equal(clicks,1); assert.equal(layouts,before);
+  const oldMovie=movie;
+  visible=false; movie={muted:false}; timer(); assert.equal(oldMovie.muted,false); assert.equal(movie.muted,true);
+  ad = false; classes.callback(); assert.equal(movie.muted,false); assert.ok(!timer);
+  movie.muted = true; ad = true; classes.callback(); ad = false; classes.callback(); assert.equal(movie.muted,true);
+  movie.muted = false; ad = true; classes.callback();
+  current=null; player.isConnected=false; tree.callback();
+  assert.ok(!timer && !movie.muted);
+  const start=queries;
+  for (let i=0;i<1000;i++) tree.callback();
+  assert.equal(queries,start); assert.ok(queued);
+  current={...player,isConnected:true}; queued();
+  assert.ok(timer && movie.muted && classes.targets.has(current));
+  env.window.emit('pagehide'); assert.ok(!timer && !movie.muted && !tree.targets.size);
+  env.window.emit('pageshow'); assert.ok(timer && movie.muted);
+  env.window[Symbol.for('sift.youtube.ads.v2')].stop();
+  assert.ok(!timer && !queued && !movie.muted && removed && !tree.targets.size && !classes.targets.size);
+  assert.equal(env.window.active()+env.document.active(),0);
+  console.log('PASS idle query budget, active ad skip, mute restore, SPA replacement and cleanup on',host);
 }
 for (const host of ['www.youtube.com','m.youtube.com','www.youtube-nocookie.com','youtube.com.example.org']) youtube(host);
 console.log('PASS no player action outside YouTube');
@@ -168,8 +212,8 @@ class Node {
   disconnect() { this.to=null; }
 }
 const fakeSource=new Node(), output=new Node();
-const media={currentSrc:'blob:https://www.youtube.com/123',readyState:3,paused:false,clientWidth:600,isConnected:true,addEventListener(){},removeEventListener(){}};
-const doc={querySelectorAll:()=>[media],baseURI:'https://www.youtube.com/watch',addEventListener(){},removeEventListener(){}};
+const media={...events(),currentSrc:'blob:https://www.youtube.com/123',readyState:3,paused:false,clientWidth:600,isConnected:true};
+const doc={...events(),querySelectorAll:()=>[media],baseURI:'https://www.youtube.com/watch'};
 const frame={document:doc,location:{origin:'https://www.youtube.com'},URL,Blob,atob,clearTimeout,setTimeout,Symbol};
 frame.window=frame;
 frame.isSecureContext=true;
@@ -178,8 +222,10 @@ frame.AudioContext=class {
   createMediaElementSource() {sources++;return fakeSource;}
 };
 frame.AudioWorkletNode=class extends Node {
-  constructor(ctx,id) {
+  constructor(ctx,id,options) {
     super();
+    assert.equal(Buffer.from(options.processorOptions.wasmBytes).toString('base64'),
+      id==='sift-enhance'?assets.model:assets.noise);
     links.add(this);
     queueMicrotask(()=>this.port.onmessage?.({data:{type:'PROCESSOR_READY'}}));
   }
@@ -193,7 +239,18 @@ media.mediaKeys=null;media.currentSrc='https://unrelated.invalid/media'; assert.
 media.currentSrc='blob:https://www.youtube.com/123'; assert.equal(execute(),'starting');
 await tick();assert.equal(state().status,'waiting');assert.equal(fakeSource.to.to.to,output);
 fakeSource.to.port.onmessage({data:{type:'FLOWING'}});assert.equal(state().status,'on');
-state().stop();assert.equal(fakeSource.to,output);
-execute();await tick();assert.equal(sources,1);
+const first=fakeSource.to, second=first.to;
+media.paused=true;media.emit('pause');
+assert.ok(!fakeSource.to&&!first.to&&!second.to);
+media.paused=false;media.emit('play');media.emit('play');
+assert.ok(fakeSource.to===first&&first.to===second&&second.to===output);
+assert.equal(links.size,2);
+media.ended=true;media.emit('ended');assert.ok(!fakeSource.to&&!first.to&&!second.to);
+state().stop();assert.equal(fakeSource.to,output);assert.equal(media.active()+doc.active(),0);
+vm.runInContext('Uint8Array.fromBase64=undefined',context);
+media.ended=false;media.paused=true;
+execute();await tick();assert.equal(sources,1);assert.equal(state().status,'waiting');assert.ok(!fakeSource.to);
+media.paused=false;media.emit('play');assert.equal(fakeSource.to.to.to,output);
 fakeSource.to.onprocessorerror();assert.equal(fakeSource.to,output);assert.equal(state().status,'error');
-console.log('PASS protected and unrelated players skipped, local start, bypass, reuse and processor error recovery');
+assert.equal(media.active()+doc.active(),0);
+console.log('PASS player guards, WASM decoding, pause/resume, late start, cleanup, bypass and processor error recovery');

@@ -256,6 +256,7 @@ internal sealed partial class BrowserWindow
         content.Children.Add(Prose("Text view loads public text and links without scripts, sign-ins or video. Some sites need full pages.", 12));
         Group("Tab layout");
         Pick("Tab position", [LeftLayout, CompactLayout, TopLayout], ChosenLayout, ChooseLayout);
+        Switch("Compact controls", state.CompactControls, SetCompactControls);
         Switch("Reduce animations", state.ReduceMotion, v => state.ReduceMotion = v);
         content.Children.Add(RowLink("\uE80F", "Start page and shortcuts", state.SimpleStart ? "Search only" : "Essentials", ShowStartOptions));
         Group("Tabs");

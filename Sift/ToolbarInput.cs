@@ -19,7 +19,11 @@ internal sealed partial class BrowserWindow
             SetTitleBar(drag);
             captionInput = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
             foreach (var control in head.Children.OfType<Button>().Append(location))
+            {
                 control.SizeChanged += (_, _) => QueueToolbarInput();
+                control.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => QueueToolbarInput());
+            }
+            head.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => QueueToolbarInput());
             head.SizeChanged += (_, _) => QueueToolbarInput();
             root.Loaded += (_, _) =>
             {

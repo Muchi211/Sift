@@ -17,11 +17,16 @@
   const ctx = old?.ctx || new AudioContext({ sampleRate: 48000, latencyHint: 'playback' });
   const state = window[key] = old || { ctx, sources: new WeakMap(), loaded: new Set() };
   if (state.stop) state.stop();
-  let live = true, enhance, post, input;
+  let live = true, connected = false, enhance, post, input;
   state.busy = true;
   state.media = media;
   state.status = 'starting';
-  const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0)).buffer;
+  function bytes(text) {
+    if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(text).buffer;
+    const raw = atob(text), result = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) result[i] = raw.charCodeAt(i);
+    return result.buffer;
+  }
   async function module(name, source) {
     if (state.loaded.has(name)) return;
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
@@ -32,6 +37,25 @@
   }
   function startAudio() { if (live && ctx.state === 'suspended') ctx.resume().catch(() => {}); }
   function reset() { if (live) enhance?.port.postMessage({ type: 'RESET' }); }
+  // Both worklets skip their model when they have no input. Disconnect just
+  // this route during a pause, leaving earlier bypassed sources playing.
+  function playback() {
+    if (!live || !input) return;
+    const playing = !media.paused && !media.ended;
+    if (playing === connected) return;
+    try {
+      if (playing) {
+        input.connect(enhance);
+        enhance.connect(post);
+        post.connect(ctx.destination);
+      } else {
+        input.disconnect();
+        enhance.disconnect();
+        post.disconnect();
+      }
+      connected = playing;
+    } catch { state.stop('error'); }
+  }
   state.stop = function(reason = 'off') {
     if (!live) return state.status;
     live = false;
@@ -49,7 +73,10 @@
     }
     document.removeEventListener('pointerdown', startAudio, true);
     media.removeEventListener('play', startAudio);
+    for (const event of ['play', 'pause', 'ended']) media.removeEventListener(event, playback);
     media.removeEventListener('seeking', reset);
+    state.media = null;
+    state.stop = () => state.status;
     return state.status;
   };
   function ready(node) {
@@ -77,6 +104,7 @@
     try {
       document.addEventListener('pointerdown', startAudio, true);
       media.addEventListener('play', startAudio);
+      for (const event of ['play', 'pause', 'ended']) media.addEventListener(event, playback);
       media.addEventListener('seeking', reset);
       startAudio();
       await module('fe', assets.pre);
@@ -84,6 +112,7 @@
       if (!live) return;
       enhance = node('sift-enhance', assets.model);
       post = node('rnnoise-processor', assets.noise);
+      assets = null;
       await Promise.all([ready(enhance), ready(post)]);
       if (!live) return;
       if (!media.isConnected || media.mediaKeys) return state.stop('protected');
@@ -95,11 +124,9 @@
         state.sources.set(media, input);
       }
       input.disconnect();
-      input.connect(enhance);
-      enhance.connect(post);
-      post.connect(ctx.destination);
       state.status = 'waiting';
       state.busy = false;
+      playback();
     } catch (_) { if (live) state.stop('error'); }
   })();
   return state.status;

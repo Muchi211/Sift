@@ -1,25 +1,32 @@
+<div align="center">
+
+<img src="Sift/SiftMark.png" alt="" width="58">
+
 # Sift for Windows
 
-Sift 0.6.0 is an independent Windows browser preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. [Download the latest release](https://github.com/Muchi211/Sift/releases/latest). No account is needed.
+A quiet place to search, read and switch between spaces.  
+Windows 10 and 11 · x64 · Preview 0.6.1 · No Sift account required
 
-The setup ZIP contains the per-user Windows installer. Close Sift, extract the files, run the MSI and open Sift from Start. The portable version runs from its own extracted folder. Windows binaries are unsigned. The app separately verifies its update packages.
+**[Download for Windows](https://github.com/Muchi211/Sift/releases/latest)** &nbsp; · &nbsp; [Quick start](Start-here.txt) &nbsp; · &nbsp; [What’s new](#whats-new)
 
-**Windows components.** To download, use or distribute the bundled Microsoft Windows App SDK components, you must agree to the [Microsoft terms](Notices/WinAppSDK-License.txt). If you do not agree, do not download or use the packaged runtime. Other components retain their own licenses. No separate license to redistribute newly written Sift code is implied by public access.
+</div>
 
-**Website sign-ins.** Regular tabs are the default. They use the same local website profile after a tab closes. Persistent cookies can survive browser restarts until the site expires or revokes them. Sift never copies temporary cookies into permanent storage. Press Ctrl+Shift+N for a private tab. Sift history and tab restore start off.
+![Sift’s new tab with a search field and a compact row of shortcuts](Screenshots/new.png)
 
-Read [Start-here.txt](Start-here.txt) for the controls, storage locations and current limitations. This is a preview. The [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52338346026) passed 33 checks in WebView2 158 using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
+**Already using Sift?** Open **⋯ → Check for updates** to download and restart. Your local profiles stay in place.
 
-## New in 0.6.0
+**First install** · Review the [Microsoft component terms](Notices/WinAppSDK-License.txt) before downloading. Choose **Setup** for an installed copy or **Portable** to run from a folder. The Windows binaries are unsigned. Sift checks a separately signed manifest for updates.
 
-- **Ctrl+Shift+E** opens Extensions. Review a local Manifest V3 ZIP or folder before adding it to this profile. The same panel opens individual controls for HaramBlur, NoMusic and uBlock Origin.
-- **Ctrl+Alt+B** opens the two media controls. Use **Detected items → Block** for a solid cover over items flagged by HaramBlur. **All media → Block** stops new image and media requests independently.
-- **Ctrl+O** opens the new continuous PDF and image viewer. **Ctrl+F** searches embedded PDF text. The page icon opens a selectable text view for the current page. Word and EPUB text previews support headings, zoom and search.
-- **Customize start page** is on the pencil button or in Settings. Choose a background, keep up to six local shortcuts or switch to Search only. Regular and private start pages share the layout. Private tabs omit all saved sites.
+## What’s new
 
-## Preview
+- **Make room for the page.** The toolbar and tab rows start out more compact. Turn off **Settings → Tabs → Compact controls** for larger rows. Press **Ctrl+K** to find split view, spaces, reading mode, tab duplication and other commands.
+- **Switch tabs** with a sliding highlight and stationary close buttons. Use **Settings → Tabs → Reduce animations** for instant transitions.
+- **Find an open page** with **Ctrl+K** or the new search-field shortcut. Search now keeps result buttons in place while you type.
+- **Read a PDF** with smoother scrolling. Sift draws visible pages first and sharpens them as you settle.
+- **Watch a video** with less background work. The YouTube helper monitors the player more selectively, and NoMusic pauses its processing when playback stops.
 
-![Sift start page with Google search and the sidebar](Screenshots/new.png)
+<details>
+<summary><strong>Screenshots and shortcuts</strong></summary>
 
 | Extension manager | Media controls |
 | --- | --- |
@@ -29,7 +36,30 @@ Read [Start-here.txt](Start-here.txt) for the controls, storage locations and cu
 
 These Windows screenshots show example documents and an empty test profile.
 
-## Menus and Windows defaults
+- **Ctrl+Shift+E** opens Extensions. Review a local Manifest V3 ZIP or folder before adding it to this profile. The same panel opens individual controls for HaramBlur, NoMusic and uBlock Origin.
+- **Ctrl+Alt+B** opens the two media controls. Use **Detected items → Block** for a solid cover over items flagged by HaramBlur. **All media → Block** stops new image and media requests independently.
+- **Ctrl+O** opens the continuous PDF and image viewer. **Ctrl+F** searches embedded PDF text. The page icon opens a selectable text view for the current page. Word and EPUB text previews support headings, zoom and search.
+- **Customize start page** is on the pencil button or in Settings. Choose a background, keep up to six local shortcuts or switch to Search only. Regular and private start pages share the layout. Private tabs omit all saved sites.
+
+</details>
+
+## Using Sift
+
+<details>
+<summary><strong>Installation, sign-ins and preview limitations</strong></summary>
+
+The setup ZIP contains the per-user Windows installer. Close Sift, extract the files, run the MSI and open Sift from Start. The portable version runs from its own extracted folder. Windows binaries are unsigned. The app separately verifies its update packages.
+
+**Windows components.** To download, use or distribute the bundled Microsoft Windows App SDK components, you must agree to the [Microsoft terms](Notices/WinAppSDK-License.txt). If you do not agree, do not download or use the packaged runtime. Other components retain their own licenses. No separate license to redistribute newly written Sift code is implied by public access.
+
+**Website sign-ins.** Regular tabs are the default. They use the same local website profile after a tab closes. Persistent cookies can survive browser restarts until the site expires or revokes them. Sift never copies temporary cookies into permanent storage. Press Ctrl+Shift+N for a private tab. Sift history and tab restore start off.
+
+This is a preview. The 0.6.0 [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52338346026) passed 33 checks in WebView2 158 using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
+
+</details>
+
+<details>
+<summary><strong>Menus, appearance and Windows defaults</strong></summary>
 
 Open **⋯** or press **Alt+F** or **F10**. Click a group to see its actions in place, use Back to return, or press Escape to close. The keyboard also supports the arrow keys and Enter. You can switch directly from a panel to a tab or another toolbar action. Settings search spans General, Tabs, Privacy and Tools.
 
@@ -37,7 +67,10 @@ Open **⋯** or press **Alt+F** or **F10**. Click a group to see its actions in 
 
 **System theme.** New profiles follow Windows. Existing profiles keep their saved preference. Choose **⋯ → Appearance → System** to follow Windows again. Right-clicking the toolbar moon or sun also opens all three choices.
 
-## The Windows interface
+</details>
+
+<details>
+<summary><strong>Tabs, search and media controls</strong></summary>
 
 Press **Ctrl+K** to search tabs and tools. Type `dark`, `bookmarks` or `updates` to jump to a control. The new-tab field searches the web and shows matching bookmarks or history locally. The icon in the field opens search and text-view options. Use **Ctrl+L** for the address, **Ctrl+S** to fold the sidebar and **Ctrl+,** for Settings.
 
@@ -51,13 +84,19 @@ Press **Ctrl+K** to search tabs and tools. Type `dark`, `bookmarks` or `updates`
 
 **All media** works without the extension on regular and private webpages. Blur and Hide are display modes. Block also cancels new HTTP(S) requests classified by WebView2 as images or media, including audio, even when ad protection is paused. Streams fetched as other resource types, already buffered media and some backgrounds can escape this control. Reload open tabs when changing modes.
 
-## Updating from Sift
+</details>
 
-Open **⋯ → Check for updates**. The check and progress stay in the panel. The public update client uses HTTPS without GitHub credentials, browser cookies or a running WebView. Choose **Download Sift** and then **Install and restart**. The per-user Windows installer updates the installed copy and reopens it. Existing 0.2.x builds use **Check GitHub** and **Close Sift and install**. The 0.1.0 build needs a one-time MSI upgrade.
+<details>
+<summary><strong>Profiles and privacy</strong></summary>
 
-The public channel requires a stable release tagged vMAJOR.MINOR.PATCH with a matching Sift-Setup-MAJOR.MINOR.PATCH-x64.zip. The client verifies its signature, size, version and SHA-256 before staging a new MSI. The small restart helper is compiled with the Windows .NET Framework C# compiler and embedded in the app. It waits for the old process to exit, checks the signed installer digest again, then starts Windows Setup and reopens the installed copy. The portable folder stays unchanged. The local ZIP option works offline.
+Ctrl+Shift+M opens profiles. Each uses a stable identifier, its own WebView2 data directory, a separate session store and its own settings. Regular tabs use the profile's persistent site data. Private tabs share a separate InPrivate session within the same profile. A failed private controller is never retried as a regular controller. Text mode uses cookie-free HTTP requests and a static reader with no script execution. The app does not sync browsing data or use an analytics service.
 
-## Files and downloads
+Profiles separate browser state for one Windows user. They offer no password lock or protection from someone who can access that user's files. Private browsing cannot prevent a website, search provider or network operator from observing requests. Bookmarks and files saved intentionally can remain on disk.
+
+</details>
+
+<details>
+<summary><strong>Files and downloads</strong></summary>
 
 **Ctrl+O** opens a multi-file picker. The sidebar and new-tab page accept Explorer drops. Each file gets an independent local viewer. Windows handles PDF pages, images and playback. WinUI displays plain text. The HTML viewer rebuilds a restricted static document and denies external requests, with a text fallback. File tabs never have web URLs and do not enter Sift history, restore, bookmarks or closed tabs. Filesystem links, network drives and device paths are excluded.
 
@@ -82,7 +121,23 @@ The YouTube controls use first-party ad request paths, sponsored placement selec
 
 The source folder Filters contains an unmodified text copy of HaGeZi Multi Normal with its GPL license under Notices. Its hash is verified before reading it into a local lookup table. See [component provenance](Notices/Filter-sources.txt). The independent [NoMusic project](https://github.com/mohamedsadiqaguenaou/NoMusic) is ISC-licensed.
 
-## Build from source
+</details>
+
+<details>
+<summary><strong>Update verification and offline setup</strong></summary>
+
+Open **⋯ → Check for updates**. The check and progress stay in the panel. The public update client uses HTTPS without GitHub credentials, browser cookies or a running WebView. Choose **Download Sift** and then **Install and restart**. The per-user Windows installer updates the installed copy and reopens it. Existing 0.2.x builds use **Check GitHub** and **Close Sift and install**. The 0.1.0 build needs a one-time MSI upgrade.
+
+The public channel requires a stable release tagged vMAJOR.MINOR.PATCH with a matching Sift-Setup-MAJOR.MINOR.PATCH-x64.zip. The client verifies its signature, size, version and SHA-256 before staging a new MSI. The small restart helper is compiled with the Windows .NET Framework C# compiler and embedded in the app. It waits for the old process to exit, checks the signed installer digest again, then starts Windows Setup and reopens the installed copy. The portable folder stays unchanged. The local ZIP option works offline.
+
+</details>
+
+## Development
+
+Sift is an independent Windows adaptation of Search by Office Commun. It uses C#, WinUI 3 and Microsoft Edge WebView2.
+
+<details>
+<summary><strong>Build from source</strong></summary>
 
 Use a recent x64 Windows installation with .NET SDK 10 and 64-bit PowerShell 7. The preview was built with SDK 10.0.403. Extract the source somewhere with a short, writable path. Run these commands in that directory. NuGet restores the locked packages on the first build.
 
@@ -101,7 +156,10 @@ dotnet tool install wix --tool-path ./tools --version 5.0.2 --allow-roll-forward
 
 The unsigned MSI targets the current Windows user. It installs under `%LOCALAPPDATA%\SiftBrowserApp`, adds a Start menu shortcut and registers Sift as an available browser for the current Windows user. App data under `%LOCALAPPDATA%\SiftBrowser` is separate. Both portable and installed builds use the same local profile collection.
 
-## Test
+</details>
+
+<details>
+<summary><strong>Tests and performance measurements</strong></summary>
 
 Run the checks without the optional network operations using the first command. The second command makes real HTTPS requests to DuckDuckGo Lite, example.com, IANA, W3C (including a test PDF downloaded twice) and the two official uBlock releases and the NoMusic and HaramBlur source archives. It verifies the downloads and tests rejection of altered packages. It does not install extensions.
 
@@ -116,6 +174,8 @@ For the deterministic YouTube tests, run `node Checks/Media.mjs`. To run the loc
 
 Use `dotnet run --project Checks -c Release -- --live-release` to test the latest published public update without an account. This verifies and stages it in a temporary directory without installation.
 
+Set `SIFT_TEST_SWITCHES=1` with `--self-test` for three runs of 128 selections across 64 warmed private start tabs. Each measurement includes the selection handler and synchronous WinUI layout. The 32 ms pause between samples lets the dispatcher run and is excluded. The log reports mean, median, 95th percentile and managed allocations on the UI thread. This measures work in the browser shell. Network load, WebView2 rendering and frame presentation are outside the measurement. Leave this variable unset for normal tests.
+
 Set `SIFT_TEST_WEBVIEW=1` with `--self-test` for the isolated engine check using only generated pages and a test extension. Leave the variable unset for the full self-test.
 
 The optional Windows self-test below opens off-screen windows with synthetic profiles. It saves its own results, layouts and disposable profile files under `Sift-Diagnostics` beside the executable. Run it only on an extracted test copy. It uses the public examples, DuckDuckGo, IANA and W3C and does not sign in anywhere. The test also creates a tiny offline Manifest V3 fixture in its disposable profile. When WebView2 starts, it exercises registration, options and popup navigation, enable, disable and removal. The exit codes are 0 for success, 1 for failed assertions and 2 for unavailable WebView2 checks. Read the final count in the log as well.
@@ -128,7 +188,10 @@ Get-Content ./artifacts/runtime/Sift-Diagnostics/result.log -Tail 12
 
 In the app, **Settings → Connection check** shows separate outcomes for the WebView2 Runtime, page rendering with JavaScript and HTTPS text retrieval. A successful text fetch only verifies the reader's connection.
 
-## Where to edit
+</details>
+
+<details>
+<summary><strong>Source guide</strong></summary>
 
 | Folder | Responsibilities |
 | --- | --- |
@@ -140,11 +203,7 @@ In the app, **Settings → Connection check** shows separate outcomes for the We
 | Packaging | Icon source, release build and per-user MSI generation |
 | Notices | Privacy note, components, licenses and acknowledgments |
 
-## Profiles and privacy
-
-Ctrl+Shift+M opens profiles. Each uses a stable identifier, its own WebView2 data directory, a separate session store and its own settings. Regular tabs use the profile's persistent site data. Private tabs share a separate InPrivate session within the same profile. A failed private controller is never retried as a regular controller. Text mode uses cookie-free HTTP requests and a static reader with no script execution. The app does not sync browsing data or use an analytics service.
-
-Profiles separate browser state for one Windows user. They offer no password lock or protection from someone who can access that user's files. Private browsing cannot prevent a website, search provider or network operator from observing requests. Bookmarks and files saved intentionally can remain on disk.
+</details>
 
 ## Extensions and licenses
 

@@ -24,7 +24,6 @@ internal sealed partial class BrowserWindow
         BitmapImage? picture;
         readonly uint count;
         readonly ReaderLayout layout;
-        readonly CancellationTokenSource lifetime = new();
         readonly Canvas paper = new();
         readonly Dictionary<uint, Sheet> visible = [];
         readonly Button percent;
@@ -34,8 +33,13 @@ internal sealed partial class BrowserWindow
         ReaderFit fit;
         int turns;
         bool ready, arranging, closed, sharpen;
-        uint firstVisible = uint.MaxValue, lastVisible;
+        bool queued, pendingView, settledView, dragging, pendingPan;
+        float? pendingZoom;
+        double panX, panY;
+        uint firstVisible = uint.MaxValue, lastVisible, firstOnScreen, lastOnScreen;
         double qualityScale, displayedScale;
+        Sheet? drawing;
+        CancellationTokenSource? inFlight;
         Task? rendering;
 
         internal int Rotation => turns * 90;
@@ -123,7 +127,10 @@ internal sealed partial class BrowserWindow
             };
             scroll.ViewChanged += (_, e) =>
             {
-                if (ready && !arranging && !closed) Refresh(!e.IsIntermediate);
+                if (!ready || arranging || closed) return;
+                pendingView = true;
+                settledView = !e.IsIntermediate;
+                QueueView();
             };
             scroll.PreviewKeyDown += (_, e) =>
             {
@@ -135,7 +142,10 @@ internal sealed partial class BrowserWindow
                 int delta = e.GetCurrentPoint(scroll).Properties.MouseWheelDelta;
                 if (delta == 0) return;
                 e.Handled = true;
-                Zoom(Math.Sign(delta));
+                // High-resolution wheels can send several partial ticks in a frame.
+                var step = MathF.Pow(1.25f, Math.Clamp(delta / 120f, -4f, 4f));
+                pendingZoom = Math.Clamp((pendingZoom ?? scroll.ZoomFactor) * step, scroll.MinZoomFactor, scroll.MaxZoomFactor);
+                QueueView();
             };
             scroll.DoubleTapped += (_, e) =>
             {
@@ -144,6 +154,32 @@ internal sealed partial class BrowserWindow
                 FitTo(Math.Abs(layout.Scale * scroll.ZoomFactor - 1) < .01 ? ReaderFit.Page : ReaderFit.Original);
             };
             EnableMousePan();
+        }
+
+        // At most one pending dispatcher callback. Always read the newest offsets
+        // from the native scroll surface, including the final non-intermediate event.
+        void QueueView()
+        {
+            if (queued || closed) return;
+            queued = true;
+            if (!scroll.DispatcherQueue.TryEnqueue(ApplyView)) queued = false;
+        }
+        void ApplyView()
+        {
+            queued = false;
+            if (closed || !ready) return;
+            var zoom = pendingZoom;
+            bool pan = pendingPan, refresh = pendingView, settled = settledView;
+            pendingZoom = null;
+            pendingPan = pendingView = false;
+            if (zoom.HasValue) ZoomTo(zoom.Value, false);
+            else if (pan) scroll.ChangeView(panX, panY, null, true);
+            if (refresh) Refresh(settled && !dragging);
+        }
+        void ClearPendingView()
+        {
+            pendingZoom = null;
+            pendingPan = pendingView = false;
         }
 
         static bool IsBar(object source)
@@ -168,21 +204,33 @@ internal sealed partial class BrowserWindow
                 origin = point.Position;
                 (x, y) = (scroll.HorizontalOffset, scroll.VerticalOffset);
                 pointer = e.Pointer.PointerId;
+                dragging = true;
             };
             scroll.PointerMoved += (_, e) =>
             {
                 if (pointer != e.Pointer.PointerId || closed) return;
                 var pos = e.GetCurrentPoint(scroll).Position;
-                scroll.ChangeView(Math.Max(0, x + origin.X - pos.X), Math.Max(0, y + origin.Y - pos.Y), null, true);
+                panX = Math.Max(0, x + origin.X - pos.X);
+                panY = Math.Max(0, y + origin.Y - pos.Y);
+                pendingPan = true;
+                QueueView();
                 e.Handled = true;
             };
+            void EndPan()
+            {
+                if (pointer == null || closed) return;
+                pointer = null;
+                dragging = false;
+                pendingView = settledView = true;
+                QueueView();
+            }
             scroll.PointerReleased += (_, e) =>
             {
                 if (pointer != e.Pointer.PointerId) return;
-                pointer = null;
+                EndPan();
                 scroll.ReleasePointerCapture(e.Pointer);
             };
-            scroll.PointerCaptureLost += (_, _) => pointer = null;
+            scroll.PointerCaptureLost += (_, _) => EndPan();
         }
         internal bool HandleKey(Key key)
         {
@@ -237,11 +285,17 @@ internal sealed partial class BrowserWindow
         {
             if (closed || !ready) return;
             if (direction == 0) { FitTo(ReaderFit.Automatic); return; }
-            float factor = Math.Clamp(scroll.ZoomFactor * (direction > 0 ? 1.25f : .8f), scroll.MinZoomFactor, scroll.MaxZoomFactor);
+            float factor = Math.Clamp((pendingZoom ?? scroll.ZoomFactor) * (direction > 0 ? 1.25f : .8f), scroll.MinZoomFactor, scroll.MaxZoomFactor);
+            pendingZoom = null;
+            ZoomTo(factor, window.MotionEnabled);
+        }
+        void ZoomTo(float factor, bool animate)
+        {
+            if (factor == scroll.ZoomFactor) return;
             double Next(double offset, double length, double extent) =>
                 Math.Max(0, (offset + Math.Min(length, extent * scroll.ZoomFactor) / 2) * factor / scroll.ZoomFactor - length / 2);
             scroll.ChangeView(Next(scroll.HorizontalOffset, scroll.ViewportWidth, layout.Width),
-                Next(scroll.VerticalOffset, scroll.ViewportHeight, layout.Height), factor, !window.MotionEnabled);
+                Next(scroll.VerticalOffset, scroll.ViewportHeight, layout.Height), factor, !animate);
         }
 
         internal async Task Start()
@@ -253,6 +307,7 @@ internal sealed partial class BrowserWindow
         void Arrange(bool reset = false)
         {
             if (closed || arranging || scroll.ActualWidth < 2 || scroll.ActualHeight < 2) return;
+            ClearPendingView();
             uint page = view.Page;
             var zoom = scroll.ZoomFactor;
             double relative = ready && !reset
@@ -276,12 +331,22 @@ internal sealed partial class BrowserWindow
         async Task Turn(uint index)
         {
             if (closed || !ready || index >= count) return;
+            ClearPendingView();
             scroll.ChangeView(null, layout.Offset(index) * scroll.ZoomFactor, null, true);
             Refresh(true, index);
             if (rendering != null) await rendering;
         }
         void Refresh(bool settled, uint? target = null)
         {
+            var scale = Math.Round(layout.Scale * scroll.ZoomFactor * 100);
+            if (displayedScale != scale)
+            {
+                displayedScale = scale;
+                percent.Content = $"{scale}%";
+            }
+            // A decoded image already moves and scales in the compositor.
+            bool reflow = firstVisible == uint.MaxValue;
+            if (picture != null && !reflow) return;
             double offset = scroll.VerticalOffset / scroll.ZoomFactor;
             double height = scroll.ViewportHeight / scroll.ZoomFactor;
             uint first = layout.PageAt(offset), last = layout.PageAt(offset + height);
@@ -303,24 +368,28 @@ internal sealed partial class BrowserWindow
                 next!.IsEnabled = active + 1 < count;
             }
             view.Page = active;
-            var scale = Math.Round(layout.Scale * scroll.ZoomFactor * 100);
-            if (displayedScale != scale)
-            {
-                displayedScale = scale;
-                percent.Content = $"{scale}%";
-            }
+            bool moved = first != firstOnScreen || last != lastOnScreen;
+            firstOnScreen = first;
+            lastOnScreen = last;
             if (first > 0) first--;
             if (last + 1 < count) last++;
-            // Pure scrolling within an already materialized range needs no XAML
-            // layout work. Wait for the end of a pinch to sharpen existing pages.
-            sharpen = settled;
             double raster = scroll.ZoomFactor * (scroll.XamlRoot?.RasterizationScale ?? 1);
-            if (first == firstVisible && last == lastVisible && (!settled || raster == qualityScale)) return;
+            bool refine = settled && (!sharpen || qualityScale != raster);
+            sharpen = settled;
             if (settled) qualityScale = raster;
+            if (first != firstVisible || last != lastVisible) UpdateSheets(first, last, reflow);
+            else if (!moved && !refine) return;
+            if (picture == null && rendering is not { IsCompleted: false } && NextSheet() != null)
+                rendering = Render();
+        }
+        void UpdateSheets(uint first, uint last, bool reflow)
+        {
             firstVisible = first;
             lastVisible = last;
-            foreach (var key in visible.Keys.Where(k => k < first || k > last).ToArray())
+            // .NET Dictionary permits removal while enumerating its keys.
+            foreach (var key in visible.Keys)
             {
+                if (key >= first && key <= last) continue;
                 var old = visible[key];
                 old.Image.Source = null;
                 paper.Children.Remove(old.Layer);
@@ -344,9 +413,11 @@ internal sealed partial class BrowserWindow
                     else item.Image.Source = picture;
                     item.Layer.Children.Add(item.Image);
                 }
+                else if (!reflow) continue;
                 Place(item);
             }
-            if (picture == null && rendering is not { IsCompleted: false }) rendering = Render();
+            if (drawing != null && visible.GetValueOrDefault(drawing.Index) != drawing)
+                inFlight?.Cancel();
         }
         void Place(Sheet item)
         {
@@ -364,22 +435,47 @@ internal sealed partial class BrowserWindow
             if (image.RenderTransform is not RotateTransform rotate || rotate.Angle != Rotation)
                 image.RenderTransform = new RotateTransform { Angle = Rotation };
         }
-        (uint Width, uint Height) Target(Sheet sheet) =>
-            ReaderLayout.Raster(sheet.Image.Width, sheet.Image.Height, scroll.ZoomFactor * (scroll.XamlRoot?.RasterizationScale ?? 1) * 1.25, visible.Count);
+        (uint Width, uint Height) Target(Sheet sheet)
+        {
+            double scale = scroll.ZoomFactor * (scroll.XamlRoot?.RasterizationScale ?? 1) * 1.25;
+            // During a fling, show a quick first pass. Existing full-resolution
+            // images stay in place until the final zoom calls for sharper pixels.
+            if (!sharpen) scale = Math.Min(scale, 1100 / Math.Max(sheet.Image.Width, sheet.Image.Height));
+            return ReaderLayout.Raster(sheet.Image.Width, sheet.Image.Height, scale, visible.Count);
+        }
+        Sheet? NextSheet()
+        {
+            Sheet? best = null;
+            int priority = int.MaxValue;
+            long distance = long.MaxValue;
+            foreach (var sheet in visible.Values)
+            {
+                if (sheet.Failed) continue;
+                bool onScreen = sheet.Index >= firstOnScreen && sheet.Index <= lastOnScreen;
+                if (!sharpen && (!onScreen || sheet.Quality != 0)) continue;
+                if (sheet.Quality != 0 && Target(sheet).Width <= sheet.Quality * 1.15) continue;
+                int rank = !onScreen ? 2 : sheet.Quality == 0 ? 0 : 1;
+                long gap = Math.Abs((long)view.Page - sheet.Index);
+                if (rank > priority || rank == priority && gap >= distance) continue;
+                best = sheet;
+                priority = rank;
+                distance = gap;
+            }
+            return best;
+        }
 
         // One renderer per file. Re-evaluate the viewport after each await so
         // fast scrolling or a jump never leaves a queue of off-screen pages.
         async Task Render()
         {
-            var token = lifetime.Token;
             // Publish the task before a page-size correction can trigger ViewChanged.
             await Task.Yield();
-            while (!closed)
+            while (!closed && NextSheet() is { } sheet)
             {
-                var sheet = visible.Values.Where(s => !s.Failed && (s.Image.Source == null ||
-                    sharpen && Target(s).Width > s.Quality * 1.15))
-                    .OrderBy(s => Math.Abs((long)view.Page - s.Index)).FirstOrDefault();
-                if (sheet == null) return;
+                using var job = new CancellationTokenSource();
+                drawing = sheet;
+                inFlight = job;
+                var token = job.Token;
                 try
                 {
                     using var page = view.Pdf!.GetPage(sheet.Index);
@@ -394,7 +490,7 @@ internal sealed partial class BrowserWindow
                             scroll.UpdateLayout();
                             scroll.ChangeView(null, Math.Max(0, scroll.VerticalOffset + delta), null, true);
                         }
-                        Refresh(true, view.Page);
+                        Refresh(sharpen, view.Page);
                         if (visible.GetValueOrDefault(sheet.Index) != sheet) continue;
                     }
                     var (w, h) = Target(sheet);
@@ -410,20 +506,25 @@ internal sealed partial class BrowserWindow
                     sheet.Image.Source = bitmap;
                     sheet.Status?.Visible(false);
                 }
+                catch when (token.IsCancellationRequested) { }
                 catch when (!closed)
                 {
                     sheet.Failed = true;
                     if (sheet.Status != null) sheet.Status.Text = "Could not display page " + (sheet.Index + 1) + ".";
                 }
                 catch { return; }
+                finally
+                {
+                    drawing = null;
+                    inFlight = null;
+                }
             }
         }
         public void Dispose()
         {
             if (closed) return;
             closed = true;
-            lifetime.Cancel();
-            lifetime.Dispose();
+            inFlight?.Cancel();
             foreach (var sheet in visible.Values) sheet.Image.Source = null;
             visible.Clear();
             paper.Children.Clear();

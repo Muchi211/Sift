@@ -27,6 +27,8 @@ internal sealed partial class BrowserWindow : Window
     readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     readonly DispatcherTimer redraw = new() { Interval = TimeSpan.FromMilliseconds(48) };
     readonly Dictionary<Guid, PageState> pages = [];
+    // Only these frames can need hiding or highlighting, even with many open tabs.
+    readonly List<PageState> onStage = new(4);
     readonly List<(BrowserTab Tab, int Index)> closed = [];
     readonly List<Thumb> dividers = [];
     readonly ScrollViewer tabsScroll = Scroller(new StackPanel());
@@ -75,7 +77,7 @@ internal sealed partial class BrowserWindow : Window
             ExtendsContentIntoTitleBar = true;
         root.Add(layout);
         layout.Add(head, 0, 0, 2);
-        head.Height = 46;
+        head.Height = state.CompactControls ? 40 : 46;
         head.Padding = new(7, 0, customBar ? 146 : 8, 0);
         head.BorderThickness = new(0);
         layoutToggle = head.Add(Tool("\uE700", "Toggle sidebar  Ctrl+S", ToggleLayout), 0);
@@ -147,9 +149,12 @@ internal sealed partial class BrowserWindow : Window
             }
             if (Math.Abs(lastWidth - e.NewSize.Width) >= 1)
             {
+                int oldBand = ToolbarBand(lastWidth);
+                bool oldPrivateLabel = location.Width > 180;
                 lastWidth = e.NewSize.Width;
                 ResizeBar();
-                if (pages.Count != 0) RenderBar();
+                if (pages.Count != 0 && (oldBand != ToolbarBand(lastWidth) || oldPrivateLabel != (location.Width > 180)))
+                    RenderBar();
             }
             if (overlay != null)
                 PlaceOverlay();
@@ -247,6 +252,12 @@ internal sealed partial class BrowserWindow : Window
             Highlight();
         }
     }
+    // Width changes between breakpoints only need to resize the address field.
+    static int ToolbarBand(double width) => width switch
+    {
+        < 355 => 0, < 365 => 1, < 425 => 2, < 480 => 3, < 520 => 4,
+        < 555 => 5, < 565 => 6, < 600 => 7, < 635 => 8, < 720 => 9, _ => 10
+    };
     void ResizeBar()
     {
         head.Padding = new(7, 0, customBar ? Math.Max(144, AppWindow.TitleBar.RightInset / Math.Max(1, root.XamlRoot?.RasterizationScale ?? 1) + 5) : 8, 0);
@@ -301,7 +312,6 @@ internal sealed partial class BrowserWindow : Window
         Set(back, "\uE72B", Ink);
         Set(forward, "\uE72A", Ink);
         Set(homeButton, "\uE80F", Ink);
-        QueueToolbarInput();
         if (!has) return;
         Set(refresh, loading && !t.Local ? "\uE711" : "\uE72C", Ink);
         Name(refresh, loading && !t.Local ? "Stop loading  Esc" : "Reload  Ctrl+R");
@@ -342,7 +352,7 @@ internal sealed partial class BrowserWindow : Window
         toast.Background = Ink;
         toast.Child = Prose(message, 13, Ground);
         toast.Visible(true);
-        Fade(toast);
+        Reveal(toast, 0, 7, 155, .55f);
         toastTimer.Start();
     }
     void Dirty()
@@ -386,8 +396,35 @@ internal sealed partial class BrowserWindow : Window
     }
     void Select(BrowserTab tab)
     {
+        var previous = Here.Active;
         Here.Select(tab, true);
-        Rebuild();
+        DismissFind();
+        Dismiss(false);
+        // A warm switch keeps both trees alive. A pending model refresh,
+        // layout change or split always takes the normal reconciliation path.
+        if (!quitting && ready && !redraw.IsEnabled && Here.Active == tab.Id &&
+            Here.Panes.Count == 0 && onStage.Count == 1 && onStage[0] is { Disposed: false } old &&
+            old.Tab.Id == previous && previous != tab.Id && pages.TryGetValue(tab.Id, out var next) &&
+            next.Tab == tab && !next.Disposed && RefreshSelection(old.Tab, tab))
+        {
+            old.LastHidden = DateTimeOffset.Now;
+            old.Frame.Visible(false);
+            onStage[0] = next;
+            EnsureBlank(next);
+            next.Frame.Visible(true);
+            Wake(next);
+            FocusPage(next);
+            // Identical start tabs have the same toolbar and download scope.
+            if (!old.Tab.IsBlank || !tab.IsBlank || old.Tab.Private != tab.Private ||
+                old.Tab.Label != tab.Label || old.Loading != next.Loading)
+                RenderBar();
+        }
+        else
+        {
+            RenderTabs();
+            LayoutPages();
+        }
+        Dirty();
     }
     void NewTab(string url = "", bool? priv = null, bool focus = true)
     {
@@ -470,13 +507,7 @@ internal sealed partial class BrowserWindow : Window
         else
             state.Folded = !state.Folded;
         Rebuild();
-        if (state.TopTabs)
-            Reveal(strip, 0, -6, 140);
-        else
-        {
-            Reveal(side, Folded ? 8 : -12, 0, 140, .65f);
-            Reveal(stage, Folded ? 12 : -12, 0, 140, 1);
-        }
+        AnimateLayout();
     }
     void ToggleBookmark()
     {
@@ -495,7 +526,7 @@ internal sealed partial class BrowserWindow : Window
         state.Index = state.Spaces.IndexOf(s);
         scrolledTo = Guid.Empty;
         Rebuild();
-        Reveal(stage, 0, 0, 150, .65f);
+        Reveal(stage, 0, 0, 140, .86f);
     }
     void AddPane(BrowserTab? tab = null)
     {
@@ -527,17 +558,16 @@ internal sealed partial class BrowserWindow : Window
             stage.ColumnDefinitions.Clear();
             if (single) stage.ColumnDefinitions.Add(new() { Width = Star() });
         }
-        foreach (var (id, p) in pages)
+        foreach (var p in onStage)
         {
-            if (!visible.Contains(p.Tab))
+            if (!p.Disposed && !visible.Contains(p.Tab))
             {
-                if (p.Frame.Visibility != Visibility.Visible)
-                    continue;
                 p.LastHidden = DateTimeOffset.Now;
                 p.Frame.Visible(false);
                 Grid.SetColumn(p.Frame, 0);
             }
         }
+        onStage.Clear();
         for (int i = 0; i < visible.Length; i++)
         {
             if (i > 0)
@@ -596,24 +626,28 @@ internal sealed partial class BrowserWindow : Window
                 else
                     _ = Navigate(page, t.Url);
             }
-            else if (t.IsBlank && (page.Input == null || (state.ShowRecent && !t.Private && page.RecentChanged(state))))
-                Blank(page);
+            else EnsureBlank(page);
+            onStage.Add(page);
             if (Grid.GetColumn(page.Frame) != 2 * i) Grid.SetColumn(page.Frame, 2 * i);
-            bool justOpened = page.Frame.Visibility != Visibility.Visible;
             page.Frame.Visible(true);
-            if (justOpened && t == Current && !t.IsBlank)
-                Reveal(page.Frame, 0, 0, 100, .91f);
             Wake(page);
         }
         Highlight();
-        if (overlay == null && pages.TryGetValue(Current.Id, out var active))
-        {
-            if (active.View != null && active.Article == null)
-                active.View.Focus(FocusState.Programmatic);
-            if (active.Tab.IsBlank)
-                active.Input?.Focus(FocusState.Programmatic);
-        }
+        if (pages.TryGetValue(Here.Active, out var active)) FocusPage(active);
         RenderBar();
+    }
+    void EnsureBlank(PageState page)
+    {
+        if (page.Tab.IsBlank && (page.Input == null || (state.ShowRecent && !page.Tab.Private && page.RecentChanged(state))))
+            Blank(page);
+    }
+    void FocusPage(PageState active)
+    {
+        if (overlay != null) return;
+        if (active.View != null && active.Article == null)
+            active.View.Focus(FocusState.Programmatic);
+        if (active.Tab.IsBlank)
+            active.Input?.Focus(FocusState.Programmatic);
     }
     void FocusPane(BrowserTab t)
     {
@@ -626,10 +660,9 @@ internal sealed partial class BrowserWindow : Window
     }
     void Highlight()
     {
-        foreach (var p in pages.Values)
+        foreach (var p in onStage)
         {
-            if (p.Frame.Visibility != Visibility.Visible)
-                continue;
+            if (p.Disposed) continue;
             var thickness = Here.Panes.Contains(p.Tab.Id) ? 1 : 0;
             if (p.Frame.BorderThickness.Left != thickness) p.Frame.BorderThickness = new(thickness);
             if (thickness != 0) p.Frame.BorderBrush = Current == p.Tab ? Accent : Line;

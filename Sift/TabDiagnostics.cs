@@ -48,6 +48,17 @@ internal sealed partial class BrowserWindow
         }
 
         var first = Current;
+        var firstPage = pages[first.Id];
+        var density = state.CompactControls;
+        SetCompactControls(false);
+        root.UpdateLayout();
+        var tall = cells[0].Host.ActualHeight;
+        SetCompactControls(true);
+        root.UpdateLayout();
+        check("Compact controls reduce row and toolbar height without changing the page", head.Height == 40 &&
+            cells[0].Host.ActualHeight < tall && cells[0].Close!.Height >= 28 && pages[first.Id] == firstPage);
+        SetCompactControls(density);
+        await Task.Delay(80);
         var original = cells.Single(c => c.Tab == first).Hit;
         var originalTools = bottomTools.Child;
         QueueShortcut(Key.T, ctrl);
@@ -63,6 +74,43 @@ internal sealed partial class BrowserWindow
         var secret = Current;
         await Capture("tab-close");
         check("Every vertical tab has a separate, visible close target", VisibleButtons());
+        var draft = pages[middle.Id].Input!;
+        draft.Text = "unsent";
+        for (int i = 0; i < 18; i++)
+            Select(i % 3 == 0 ? middle : i % 3 == 1 ? first : secret);
+        root.UpdateLayout();
+        check("Rapid switches preserve drafts and keep just the final frame visible",
+            Current == secret && onStage.Count == 1 && onStage[0].Tab == secret &&
+            pages.Values.All(p => (p.Frame.Visibility == Visibility.Visible) == (p.Tab == secret)) &&
+            pages[middle.Id].Input == draft && draft.Text == "unsent");
+        check("Only the selected tab has an accent and it cannot intercept clicks",
+            cells.All(c => c.Selected == (c.Tab == Current) && !c.Marker.IsHitTestVisible &&
+                c.Marker.Opacity == (c.Selected ? 1 : 0)) && cells.First().Hit == original && VisibleButtons());
+        state.ReduceMotion = true;
+        Select(first);
+        Select(secret);
+        check("Reduce animations disables tab background transitions",
+            cells.Where(c => c.Tab == first || c.Tab == secret).All(c => c.Host.BackgroundTransition == null));
+        state.ReduceMotion = false;
+        Select(first);
+        ShowAddress(true);
+        await Task.Delay(190);
+        if (sheet.Child is Grid search && search.Children.OfType<Grid>().First().Children.OfType<TextBox>().First() is { } query &&
+            search.Children.OfType<ScrollViewer>().First().Content is StackPanel results)
+        {
+            var row = results.Children[0] as Button;
+            query.Text = "unique missing item 42";
+            await PumpUntil(() => results.Children.Count == 1 && results.Children[0] is TextBlock);
+            bool empty = results.Children.Count == 1 && results.Children[0] is TextBlock;
+            query.Text = "Readin";
+            await PumpUntil(() => results.Children.Count == 1 && results.Children[0] == row);
+            if (row != null && FrameworkElementAutomationPeer.CreatePeerForElement(row) is ButtonAutomationPeer peer)
+                peer.Invoke();
+            await PumpUntil(() => Current == middle);
+            check("Tab search reuses rows and opens the newly matched tab", empty && Current == middle && overlay == null);
+        }
+        else check("Tab search field and results", false);
+        Select(secret);
         await CheckSidebarActions("Search tabs", "Tabs");
         await InvokeClose(middle, "Inactive tab closes from its own button");
         check("Closing a background tab keeps selection and sibling controls", Current == secret && cells[0].Hit == original);

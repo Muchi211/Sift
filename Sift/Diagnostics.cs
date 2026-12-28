@@ -41,6 +41,13 @@ internal sealed partial class BrowserWindow
             Verify("Microsoft component terms are bundled for offline review", App.ComponentTerms().Length > 10000);
             Verify("WinUI window attached", root.IsLoaded && root.ActualHeight > 0 && root.ActualWidth > 0);
             App.TraceCheck($"Root {root.ActualWidth} x {root.ActualHeight}");
+            if (Environment.GetEnvironmentVariable("SIFT_TEST_SWITCHES") == "1")
+            {
+                App.TraceCheck($"TIMING animation setting {MotionEnabled}");
+                for (int i = 0; i < 3; i++)
+                    await MeasureTabSwitches(64, 128, true);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("SIFT_TEST_WEBVIEW") == "1")
             {
                 App.TraceCheck("Runtime " + CoreWebView2Environment.GetAvailableBrowserVersionString());
@@ -360,7 +367,7 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 6, 0));
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 6, 1));
             {
                 var originalTab = Current;
                 NoteRelease(InstalledVersion);
@@ -408,7 +415,7 @@ internal sealed partial class BrowserWindow
             Dismiss();
             if (unavailable == 0) await AddonRuntimeTests(Verify);
             else App.TraceCheck("UNAVAILABLE Live MV3 registration and options require WebView2.");
-            MeasureTabSwitches();
+            await MeasureTabSwitches();
         }
         catch (Exception ex) { App.TraceCheck("FAIL " + ex); bad++; }
         finally
@@ -419,14 +426,14 @@ internal sealed partial class BrowserWindow
         }
     }
     // Test-only, isolated profile. Measure synchronous UI and layout work, excluding network and presentation.
-    void MeasureTabSwitches()
+    async Task MeasureTabSwitches(int count = 16, int switches = 32, bool paced = false)
     {
         var previous = Here;
         var space = new Space { Name = "Tab timings" };
         bool top = state.TopTabs, folded = state.Folded;
         state.TopTabs = state.Folded = false;
         state.Spaces.Add(space);
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < count; i++)
             space.Add("", true, false);
         SwitchSpace(space);
         foreach (var t in space.Tabs)
@@ -434,14 +441,22 @@ internal sealed partial class BrowserWindow
             Select(t);
             root.UpdateLayout();
         }
-        var timer = System.Diagnostics.Stopwatch.StartNew();
-        for (int i = 0; i < 32; i++)
+        var samples = new double[switches];
+        long bytes = 0;
+        if (paced) await Task.Delay(225);
+        for (int i = 0; i < switches; i++)
         {
-            Select(space.Tabs[i % 16]);
+            // Let the compositor process each selection between samples.
+            if (paced) await Task.Delay(32);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            Select(space.Tabs[i % count]);
             root.UpdateLayout();
+            samples[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            bytes += GC.GetAllocatedBytesForCurrentThread() - before;
         }
-        timer.Stop();
-        App.TraceCheck($"TIMING 32 selections across 16 warm blank tabs {timer.Elapsed.TotalMilliseconds:F1} ms total, {timer.Elapsed.TotalMilliseconds / 32:F2} ms per switch");
+        Array.Sort(samples);
+        App.TraceCheck($"TIMING {switches} selections across {count} warm blank tabs {samples.Sum():F1} ms total, {samples.Average():F2} ms per switch, median {samples[switches/2]:F2} ms, p95 {samples[(int)Math.Ceiling(switches * .95) - 1]:F2} ms, {bytes / switches} bytes/switch");
         state.TopTabs = top;
         state.Folded = folded;
         state.Spaces.Remove(space);

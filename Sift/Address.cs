@@ -7,16 +7,16 @@ internal sealed partial class BrowserWindow
     {
         p.FirstBookmark = state.Bookmarks.FirstOrDefault();
         p.FirstVisit = state.History.FirstOrDefault();
-        var wrap = GridOf(null, [Star(.86), Auto, Star(1.14)]);
+        var wrap = GridOf(null, [Star(.82), Auto, Star(1.18)]);
         wrap.Background = p.Tab.Private ? privateFill : startFill;
         var center = Stack(9);
-        center.MaxWidth = 606;
+        center.MaxWidth = 620;
         center.Margin = new(20, 0, 20, 0);
         center.HorizontalAlignment = H.Stretch;
         var bar = GridOf([Auto, Star(), Auto]);
-        bar.Padding = new(10, 4, 9, 4);
+        bar.Padding = new(12, 4, 13, 4);
         Button engine = null!;
-        engine = bar.Add(Tool(p.Tab.Private ? "\uE72E" : "\uE721", (p.Tab.Private ? "Private tab · " : "") + state.Engine + " · Search and display options", () =>
+        engine = bar.Add(Tool("\uE721", (p.Tab.Private ? "Private tab · " : "") + state.Engine + " · Search and display options", () =>
         {
             var menu = new SiftMenu();
             foreach (var provider in Navigation.Engines.Keys)
@@ -33,7 +33,9 @@ internal sealed partial class BrowserWindow
         {
             PlaceholderText = (state.TextFirst ? "Text view · " : "") + "Search " + state.Engine + " or enter an address",
             Text = p.Draft,
-            FontSize = 15.5,
+            FontSize = 16,
+            Height = 40,
+            VerticalContentAlignment = V.Center,
             Margin = new(1, 0, 4, 0),
             Padding = new(4, 6, 4, 6),
             MaxLength = 32768,
@@ -48,35 +50,54 @@ internal sealed partial class BrowserWindow
         p.Input = input;
         Name(input, "Search or enter an address", false);
         var enter = bar.Add(Tool("\uE72A", "Open  Enter", () => { FocusPane(p.Tab); Go(input.Text); }, 32), 2);
-        enter.Visible(input.Text.Trim().Length > 0);
-        var box = new Border { Child = bar, Height = 56, CornerRadius = new(17), Background = Ground, BorderBrush = Line, BorderThickness = new(1) };
+        enter.CornerRadius = new(16);
+        enter.Background = Wash;
+        ((FontIcon)enter.Content).Foreground = Accent;
+        var tabsKey = bar.Add(Clickable(Text("Ctrl  K", 11.5, Muted, true), "Search tabs and tools  Ctrl+K", () =>
+        {
+            FocusPane(p.Tab);
+            ShowAddress(true);
+        }, 27), 2);
+        tabsKey.Background = SideFill;
+        tabsKey.BorderBrush = Line;
+        tabsKey.BorderThickness = new(1);
+        tabsKey.CornerRadius = new(8);
+        tabsKey.Padding = new(9, 0, 9, 0);
+        tabsKey.Margin = new(4, 0, 2, 0);
+        void SearchControls(bool typing)
+        {
+            enter.Visible(typing);
+            tabsKey.Visible(!typing && !state.SimpleStart && center.ActualWidth >= 412);
+        }
+        SearchControls(input.Text.Trim().Length > 0);
+        var box = new Border { Child = bar, Height = 58, CornerRadius = new(23), Background = Ground, BorderBrush = Line, BorderThickness = new(1) };
         var suggestions = Stack(1);
         suggestions.Visible(false);
         // Keep the field fixed while local matches appear below it.
-        var wordmark = Stack(10, true);
+        var wordmark = Stack(11, true);
         wordmark.HorizontalAlignment = H.Center;
-        wordmark.Margin = new(0, 0, 0, 18);
+        wordmark.Margin = new(0, 0, 0, 23);
         if (p.Tab.Private)
             wordmark.Children.Add(Icon("\uE72E", 21, Muted));
         else
-            wordmark.Children.Add(new Image { Source = NewTabMark, Width = 38, Height = 38 });
-        var brand = Text(p.Tab.Private ? "Private tab" : "Sift", p.Tab.Private ? 22 : 30, Ink, true);
-        brand.CharacterSpacing = -22;
+            wordmark.Children.Add(new Image { Source = NewTabMark, Width = 43, Height = 43 });
+        var brand = Text(p.Tab.Private ? "Private tab" : "Sift", p.Tab.Private ? 23 : 36, Ink, true);
+        brand.CharacterSpacing = p.Tab.Private ? -18 : -31;
         wordmark.Children.Add(brand);
         center.Children.Add(wordmark);
         var field = GridOf();
-        field.Add(Backdrop(17, 10));
+        field.Add(Backdrop(23, 13));
         field.Add(box);
         center.Children.Add(field);
         var below = Stack(8);
-        below.Margin = new(0, 9, 0, 0);
+        below.Margin = new(0, 13, 0, 0);
         below.Children.Add(suggestions);
-        var shortcuts = Stack(8, true);
+        var shortcuts = Stack(12, true);
         shortcuts.HorizontalAlignment = H.Center;
         void QuickLink(string glyph, string label, string hint, Action open)
         {
-            var content = Stack(6, true);
-            content.Children.Add(Icon(glyph, 13, Muted));
+            var content = Stack(7, true);
+            content.Children.Add(Icon(glyph, 14, Muted));
             content.Children.Add(Text(label, 12.5, Muted));
             var item = Clickable(content, label + "  " + hint, open, 34);
             item.CornerRadius = new(11);
@@ -94,42 +115,72 @@ internal sealed partial class BrowserWindow
         below.Children.Add(defaults);
         center.SizeChanged += (_, e) =>
         {
-            shortcuts.Visible(!state.SimpleStart && e.NewSize.Width > 328);
+            SearchControls(input.Text.Trim().Length > 0);
+            shortcuts.Visible(!state.SimpleStart && e.NewSize.Width > 344);
             wordmark.Visible((p.Tab.Private || !state.SimpleStart) && e.NewSize.Width > 170);
         };
         input.GotFocus += (_, _) => { FocusPane(p.Tab); box.BorderBrush = FocusLine; };
         input.LostFocus += (_, _) => box.BorderBrush = Line;
         int pick = -1;
-        List<Link> matches = [];
-        input.TextChanged += (_, _) =>
-        {
-            string q = input.Text.Trim();
-            p.Draft = input.Text;
-            enter.Visible(q.Length > 0);
-            defaults.Visible(q.Length == 0);
-            if (pick >= 0 && pick < suggestions.Children.Count)
-                ((Button)suggestions.Children[pick]).Background = Clear;
-            pick = -1;
-            List<Link> next = q.Length == 0 || p.Tab.Private ? [] : state.Bookmarks.Concat(state.History)
-                .Where(l => l.Url.Contains(q, StringComparison.OrdinalIgnoreCase) || l.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
-                .DistinctBy(l => l.Url).Take(4).ToList();
-            if (matches.SequenceEqual(next)) return;
-            matches = next;
-            suggestions.Children.Clear();
-            foreach (var link in matches)
+        var unselected = Clear;
+        var matches = new List<(Link Link, Button Button)>(4);
+        var next = new List<(Link Link, Button Button)>(4);
+        Button Suggestion(Link link) => RowLink("\uE81C", Navigation.Clean(link.Title, 35),
+            Navigation.Clean(Navigation.Authority(link.Url), 25), () =>
             {
-                var result = RowLink("\uE81C", Navigation.Clean(link.Title, 35), Navigation.Clean(Navigation.Authority(link.Url), 25), () => { FocusPane(p.Tab); Go(link.Url); });
-                suggestions.Children.Add(result);
+                if (p.Disposed || p.Input != input || p.Tab.Private || p.Draft != input.Text ||
+                    !matches.Any(entry => entry.Link == link)) return;
+                FocusPane(p.Tab);
+                Go(link.Url);
+            });
+        void AddMatches(List<Link> links, string query)
+        {
+            foreach (var link in links)
+            {
+                if (next.Count == 4) break;
+                if (!link.Url.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                    !link.Title.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+                bool duplicate = false;
+                foreach (var entry in next)
+                    if (entry.Link.Url == link.Url) { duplicate = true; break; }
+                if (duplicate) continue;
+                Button? button = null;
+                foreach (var entry in matches)
+                    if (entry.Link == link) { button = entry.Button; break; }
+                next.Add((link, button ?? Suggestion(link)));
             }
+        }
+        void RefreshSuggestions()
+        {
+            if (p.Input != input || p.Disposed) return;
+            p.Draft = input.Text;
+            string q = p.Draft.Trim();
+            SearchControls(q.Length > 0);
+            defaults.Visible(q.Length == 0);
+            if (pick >= 0) matches[pick].Button.Background = unselected;
+            pick = -1;
+            if (q.Length != 0 && !p.Tab.Private)
+            {
+                AddMatches(state.Bookmarks, q);
+                AddMatches(state.History, q);
+            }
+            int keep = 0;
+            while (keep < matches.Count && keep < next.Count && matches[keep].Button == next[keep].Button) keep++;
+            for (int i = matches.Count - 1; i >= keep; i--) suggestions.Children.RemoveAt(i);
+            for (int i = keep; i < next.Count; i++) suggestions.Children.Add(next[i].Button);
+            (matches, next) = (next, matches);
+            next.Clear();
             suggestions.Visible(matches.Count > 0);
-        };
+        }
+        input.TextChanged += (_, _) => RefreshSuggestions();
+        if (p.Draft.Length != 0) RefreshSuggestions();
         input.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
                 FocusPane(p.Tab);
-                Go(pick < 0 ? input.Text : matches[pick].Url);
+                Go(pick < 0 || p.Draft != input.Text ? input.Text : matches[pick].Link.Url);
             }
             else if (e.Key == Key.Escape && input.Text.Length > 0)
             {
@@ -139,10 +190,9 @@ internal sealed partial class BrowserWindow
             else if ((e.Key == Key.Up || e.Key == Key.Down) && matches.Count > 0)
             {
                 e.Handled = true;
-                if (pick >= 0)
-                    ((Button)suggestions.Children[pick]).Background = Clear;
+                if (pick >= 0) matches[pick].Button.Background = unselected;
                 pick = (pick + (e.Key == Key.Up ? (pick == -1 ? 0 : -1) : 1) + matches.Count) % matches.Count;
-                ((Button)suggestions.Children[pick]).Background = Wash;
+                matches[pick].Button.Background = Wash;
             }
         };
         StartLinks(defaults, center, p);
@@ -163,7 +213,8 @@ internal sealed partial class BrowserWindow
         results.Margin = new(20, 0, 20, 48);
         results.MaxWidth = center.MaxWidth;
         p.Content(wrap);
-        Reveal(wrap, 0, 4, 145, .72f);
+        Reveal(center, 0, 8, 180, .60f);
+        if (!state.SimpleStart) Reveal(defaults, 0, 11, 205, .50f);
     }
     void Dismiss(bool focus = true)
     {
@@ -189,6 +240,7 @@ internal sealed partial class BrowserWindow
         if (overlay == "Extension options" && type != overlay)
             HideDashboard();
         if (overlay == "Downloads" && type != "Downloads") ResetDownloadRows();
+        bool opening = overlay != type;
         overlay = type;
         int version = ++overlayVersion;
         sheet.Child = body;
@@ -200,7 +252,12 @@ internal sealed partial class BrowserWindow
         shade.Visible(ModalSheet);
         sheet.Visible(true);
         PlaceOverlay();
-        Fade(sheet);
+        if (opening)
+        {
+            if (type is "Address" or "Tabs") Reveal(body, 0, -7, 150, .62f);
+            else if (ModalSheet) Reveal(body, 0, 6, 150, .66f);
+            else Reveal(body, 12, 0, 165, .65f);
+        }
         if (focus != null)
             DispatcherQueue.TryEnqueue(() =>
             {
@@ -217,21 +274,22 @@ internal sealed partial class BrowserWindow
         bool dialog = ModalSheet;
         sheet.HorizontalAlignment = address || dialog ? H.Center : H.Right;
         sheet.VerticalAlignment = address ? V.Top : dialog ? V.Center : V.Stretch;
-        double top = address ? Math.Clamp(root.ActualHeight * .165, 49, 140) : full ? 12 : 48;
+        double top = address ? Math.Clamp(root.ActualHeight * .165, 49, 140) : full ? 12 : head.Height + 2;
         sheet.Width = Math.Max(150, Math.Min(overlay == "Extension options" ? dashboardWidth : overlay == "Review extension" ? 490 : overlay is "Add-ons" or "Extension details" ? 432 : overlay == "Notices" ? 630 : address ? 560 : dialog ? 390 : overlay == "Settings" ? 444 : 410, root.ActualWidth - 26));
         sheet.MaxHeight = Math.Max(100, root.ActualHeight - top - 22);
         sheet.Margin = new(12, top, 12, 14);
     }
     void ShowAddress(bool tabsOnly = false)
     {
-        if (!tabsOnly && Current.IsBlank && pages.GetValueOrDefault(Current.Id)?.Input is { } freshInput)
+        var current = Current;
+        if (!tabsOnly && current.IsBlank && pages.GetValueOrDefault(current.Id)?.Input is { } freshInput)
         {
             Dismiss(false);
             freshInput.Focus(FocusState.Programmatic);
             freshInput.SelectAll();
             return;
         }
-        var initial = tabsOnly ? "" : Current.Url;
+        var initial = tabsOnly ? "" : current.Url;
         var frame = GridOf(null, [Auto, Auto, Star()]);
         var row = GridOf([Auto, Star(), Auto]);
         row.Padding = new(18, 8, 10, 8);
@@ -257,68 +315,123 @@ internal sealed partial class BrowserWindow
         frame.Add(new Border { Height = 1, Background = Line }, 0, 1);
         var scroll = frame.Add(Scroller(list), 0, 2);
         scroll.MaxHeight = Math.Clamp(root.ActualHeight * .54, 90, 445);
-        List<(Button Button, Action Run)> choices = [];
+        const double rowHeight = 40;
+        var unselected = Clear;
+        var rows = new List<(Button Button, FontIcon Icon, TextBlock Label, TextBlock Hint,
+            string Symbol, string Caption, string Detail)>();
+        var choices = new List<Action>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        TextBlock? empty = null;
+        string typed = "";
+        int shown = 0;
         int selection = -1;
-        void HighlightResult(int pos)
+        void InvokeChoice(int index)
         {
-            if (choices.Count == 0)
-                return;
-            if (selection >= 0)
-                choices[selection].Button.Background = Clear;
-            selection = (pos + choices.Count) % choices.Count;
-            var selected = choices[selection].Button;
-            selected.Background = Wash;
-            if (selected.IsLoaded)
-                selected.StartBringIntoView();
+            if (sheet.Child != frame || Current != current || index < 0 || index >= choices.Count || box.Text.Trim() != typed) return;
+            choices[index]();
+        }
+        void HighlightResult(int index)
+        {
+            if (selection == index) return;
+            if (selection >= 0) rows[selection].Button.Background = unselected;
+            selection = index;
+            if (index < 0) return;
+            rows[index].Button.Background = Wash;
+            // Scroll only if the selection has left the viewport. Holding an
+            // arrow key should never queue a series of animated scrolls.
+            double height = scroll.ViewportHeight;
+            if (height <= 0) return;
+            double top = list.Margin.Top + index * (rowHeight + list.Spacing);
+            double bottom = top + rowHeight;
+            if (top < scroll.VerticalOffset) scroll.ChangeView(null, Math.Max(0, top - list.Margin.Top), null, true);
+            else if (bottom > scroll.VerticalOffset + height) scroll.ChangeView(null, bottom - height, null, true);
         }
         void Choice(string symbol, string text, string detail, Action action)
         {
-            var item = GridOf([Px(26), Star(), Auto]);
-            item.Add(Icon(symbol, 15, Muted));
-            var txt = item.Add(Text(text, 13.5), 1);
-            txt.Margin = new(9, 0, 7, 0);
-            if (detail.Length > 0)
+            // Keep controls in place and rebind the action on every pass. Two
+            // tabs can have identical labels and still be different targets.
+            int index = choices.Count;
+            choices.Add(action);
+            if (index == rows.Count)
             {
+                var item = GridOf([Px(26), Star(), Auto]);
+                var icon = item.Add(Icon(symbol, 15, Muted));
+                var txt = item.Add(Text(text, 13.5), 1);
+                txt.Margin = new(9, 0, 7, 0);
                 var tag = item.Add(Text(detail, 11.5, Muted), 2);
                 tag.MaxWidth = Math.Clamp(root.ActualWidth * .20, 60, 206);
+                int slot = index;
+                var b = Clickable(item, text + " " + detail, () => InvokeChoice(slot), rowHeight, false);
+                b.HorizontalContentAlignment = H.Stretch;
+                b.Margin = new(0);
+                rows.Add((b, icon, txt, tag, symbol, text, detail));
             }
-            var b = Clickable(item, text + " " + detail, action, 40, false);
-            b.HorizontalContentAlignment = H.Stretch;
-            b.Margin = new(0);
-            choices.Add((b, action));
-            list.Children.Add(b);
+            else
+            {
+                var existing = rows[index];
+                if (existing.Symbol != symbol) existing.Icon.Glyph = symbol;
+                if (existing.Caption != text || existing.Detail != detail)
+                {
+                    if (existing.Caption != text) existing.Label.Text = text;
+                    if (existing.Detail != detail) existing.Hint.Text = detail;
+                    Name(existing.Button, text + " " + detail, false);
+                }
+                rows[index] = (existing.Button, existing.Icon, existing.Label, existing.Hint, symbol, text, detail);
+            }
+            if (index >= shown) list.Children.Add(rows[index].Button);
         }
+        void TabChoice(Space space, BrowserTab tab, string label)
+        {
+            Choice("\uE8A9", label, "Switch \u00b7 " + space.Name, () =>
+            {
+                int index = state.Spaces.IndexOf(space);
+                if (index < 0 || !space.Tabs.Contains(tab) || tab.Private != current.Private) return;
+                state.Index = index;
+                Select(tab);
+            });
+        }
+        void LinkChoice(Link link, string symbol) =>
+            Choice(symbol, link.Title, Navigation.Authority(link.Url), () => Go(link.Url));
         void RefreshResults()
         {
-            selection = -1;
             choices.Clear();
-            list.Children.Clear();
-            string typed = box.Text.Trim();
+            if (empty?.Parent == list) list.Children.Remove(empty);
+            typed = box.Text.Trim();
             bool fresh = typed == initial;
             string q = fresh && !tabsOnly ? "" : typed;
             bool Match(string s) => s.Contains(q, StringComparison.OrdinalIgnoreCase);
-            if (!tabsOnly && typed.Length > 0)
-            {
-                var dest = Navigation.Resolve(typed, state.Engine);
-                if (dest != null)
-                    Choice("\uE72A", typed, dest.StartsWith(Navigation.Engines[state.Engine], StringComparison.Ordinal) ? state.Engine : "Go", () => Go(typed));
-            }
+            var dest = !tabsOnly && typed.Length > 0 ? Navigation.Resolve(typed, state.Engine) : null;
+            if (dest != null)
+                Choice("\uE72A", typed, dest.StartsWith(Navigation.Engines[state.Engine], StringComparison.Ordinal) ? state.Engine : "Go", () => Go(typed));
             if (tabsOnly || !fresh && q.Length > 0)
-                foreach (var s in state.Spaces)
-                    foreach (var t in s.Tabs.Where(t => t.Private == Current.Private && (Match(t.Label) || Match(t.Url))))
-                    {
-                        if (!tabsOnly && (choices.Count > 3 || t == Current))
-                            continue;
-                        Choice("\uE8A9", t.Label, "Switch · " + s.Name, () => { state.Index = state.Spaces.IndexOf(s); Select(t); });
-                    }
-            if (!tabsOnly && !Current.Private)
             {
-                var links = state.Bookmarks.Concat(state.History).Where(l => Match(l.Url) || Match(l.Title)).DistinctBy(l => l.Url).Take(7);
-                foreach (var l in links)
+                foreach (var s in state.Spaces)
                 {
-                    var mark = state.Bookmarks.Contains(l);
-                    Choice(mark ? "\uE734" : "\uE81C", l.Title, Navigation.Authority(l.Url), () => Go(l.Url));
+                    if (!tabsOnly && choices.Count > 3) break;
+                    foreach (var t in s.Tabs)
+                    {
+                        if (t.Private != current.Private || !tabsOnly && t == current) continue;
+                        var label = t.Label;
+                        if (!Match(label) && !Match(t.Url)) continue;
+                        TabChoice(s, t, label);
+                        if (!tabsOnly && choices.Count > 3) break;
+                    }
                 }
+            }
+            if (!tabsOnly && !current.Private)
+            {
+                seen.Clear();
+                void AddLinks(List<Link> links, string symbol)
+                {
+                    foreach (var link in links)
+                    {
+                        if (seen.Count == 7) break;
+                        if ((!Match(link.Url) && !Match(link.Title)) || !seen.Add(link.Url)) continue;
+                        LinkChoice(link, symbol);
+                    }
+                }
+                AddLinks(state.Bookmarks, "\uE734");
+                AddLinks(state.History, "\uE81C");
             }
             if (tabsOnly && typed.Length > 0)
             {
@@ -332,6 +445,22 @@ internal sealed partial class BrowserWindow
                 ToolMatch("System theme", "Appearance", "\uE7F4", () => ChooseAppearance("System"));
                 ToolMatch("Default browser", "Windows default apps", "\uE774", OpenDefaultApps);
                 ToolMatch("Tab layout", "Compact sidebar", "\uE90C", () => ShowLayouts(more));
+                ToolMatch(state.CompactControls ? "Turn off compact controls" : "Use compact controls", "Toolbar and tabs",
+                    "\uE8A9", () => SetCompactControls(!state.CompactControls));
+                ToolMatch("Toggle sidebar", "Ctrl+S", "\uE700", ToggleLayout);
+                ToolMatch("Spaces", "Switch space", "\uE8F1", () => SpaceMenu(more));
+                ToolMatch("Split view", "Manage panes", "\uE8A9", SplitMenu);
+                if (Here.Panes.Count < 4)
+                    ToolMatch("Add split pane", "Ctrl+Alt+N", "\uE8A9", () => AddPane());
+                ToolMatch("Duplicate tab", "Ctrl+Shift+K", "\uE8C8", () => DuplicateTab(current));
+                ToolMatch("New regular tab", "Ctrl+N", "\uE710", () => NewTab("", false));
+                if (!current.IsBlank)
+                {
+                    ToolMatch("Find on page", "Ctrl+F", "\uE721", FindOnPage);
+                    ToolMatch("Reset zoom", "Ctrl+0", "\uE71E", () => ChangeZoom(0));
+                    if (!current.Local)
+                        ToolMatch("Reading mode", "Ctrl+Shift+R", "\uE736", () => ToggleReader(current));
+                }
                 ToolMatch("Settings", "Ctrl+,", "\uE713", () => ShowPanel("Settings"));
                 ToolMatch("Bookmarks", "Ctrl+Shift+B", "\uE734", () => ShowPanel("Bookmarks"));
                 ToolMatch("Downloads", "Ctrl+J", "\uE896", ShowDownloads);
@@ -349,25 +478,30 @@ internal sealed partial class BrowserWindow
                 ToolMatch("NoMusic", "Extensions", "\uE767", ShowNoMusic);
                 if (closed.Count != 0) ToolMatch("Reopen closed tab", "Ctrl+Shift+T", "\uE7A7", Undo);
             }
-            if (tabsOnly && choices.Count == 0)
-                list.Children.Add(Prose("No matching tabs or tools", 13));
-            scroll.Visible(list.Children.Count > 0);
-            if (choices.Count > 0 && (tabsOnly || Navigation.Resolve(typed, state.Engine) != null))
-                HighlightResult(0);
+            while (shown > choices.Count) list.Children.RemoveAt(--shown);
+            shown = choices.Count;
+            if (tabsOnly && shown == 0) list.Children.Add(empty ??= Prose("No matching tabs or tools", 13));
+            scroll.Visible(tabsOnly || shown > 0);
+            if (scroll.VerticalOffset != 0) scroll.ChangeView(null, 0, null, true);
+            HighlightResult(shown > 0 && (tabsOnly || dest != null) ? 0 : -1);
         }
         box.TextChanged += (_, _) => RefreshResults();
         box.PreviewKeyDown += (_, e) =>
         {
             if (e.Key is Key.Down or Key.Up)
             {
-                HighlightResult(e.Key == Key.Down ? selection + 1 : selection < 0 ? choices.Count - 1 : selection - 1);
+                if (choices.Count != 0)
+                {
+                    int next = e.Key == Key.Down ? selection + 1 : selection < 0 ? choices.Count - 1 : selection - 1;
+                    HighlightResult((next + choices.Count) % choices.Count);
+                }
                 e.Handled = true;
             }
             else if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                if (selection >= 0)
-                    choices[selection].Run();
+                if (selection >= 0 && box.Text.Trim() == typed)
+                    InvokeChoice(selection);
                 else if (!tabsOnly)
                     Go(box.Text);
             }

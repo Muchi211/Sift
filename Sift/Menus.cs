@@ -276,7 +276,11 @@ internal sealed partial class BrowserWindow
             content.Children.Add(button);
         }
         PlaceMenu();
-        Fade(menuSurface);
+        // Slide only the new contents inside the anchored scroll viewport.
+        // The menu, its backdrop and the title bar never move or capture input.
+        if (restore != null) Reveal(content, -10, 0, 135, .60f);
+        else if (levels.Count > 1) Reveal(content, 10, 0, 135, .60f);
+        else Reveal(content, 0, -5, 135, .55f);
         DispatcherQueue.TryEnqueue(() =>
         {
             if (menuSurface.Child != scroll) return;

@@ -169,6 +169,7 @@ public sealed class Session
         get; set;
     }
     public bool YouTubeProtection { get; set; } = true;
+    public bool CompactControls { get; set; } = true;
     public bool TopTabs
     {
         get; set;

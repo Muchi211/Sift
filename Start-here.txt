@@ -1,5 +1,5 @@
 Sift for Windows
-Public preview 0.6.0  |  x64  |  28 December 2026
+Public preview 0.6.1  |  x64  |  28 December 2026
 
 Start
 
@@ -10,6 +10,14 @@ If Sift is already installed, close all Sift windows and run the new MSI. This b
 For the portable build, extract the entire ZIP to a folder and open Sift.exe. Keep the neighboring files together. For the setup build, open the included MSI to install for the current Windows user. You only need one build. Both are unsigned. If Windows blocks the preview, keep your security settings in place.
 
 The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or use your Windows account to sign you into websites.
+
+What changed in 0.6.1
+
+The toolbar and tab rows start in compact mode. Choose Settings > Tabs > Compact controls to change the spacing. You can also reach split view, spaces, tab duplication and reading mode from Ctrl+K.
+
+On the start page, select Ctrl K in the search field or press Ctrl+K to find an open tab or tool. The tab highlight moves while labels and close targets stay still. Menus, panels and the start page open with short transitions. Settings > Tabs > Reduce animations turns those effects off. The Windows animation preference is also respected.
+
+Tab switching and search reuse more of the interface. The PDF viewer draws visible pages first during scrolling. YouTube monitoring and paused NoMusic playback do less background work.
 
 What changed in 0.6.0
 

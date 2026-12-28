@@ -64,6 +64,29 @@ internal sealed partial class BrowserWindow
             await Click(Item(state.Engine)) && !MenuOpen);
         Button? StartControl(string name) => Buttons(pages[Current.Id].Body).FirstOrDefault(b =>
             AutomationProperties.GetName(b).StartsWith(name, StringComparison.Ordinal));
+        check("Start page shortcut opens tab search", await Click(StartControl("Search tabs and tools")) &&
+            overlay == "Tabs");
+        var density = state.CompactControls;
+        if (sheet.Child is Grid picker)
+        {
+            var search = picker.Children.OfType<Grid>().First().Children.OfType<TextBox>().First();
+            search.Text = "compact controls";
+            await Layout();
+            check("Ctrl+K can change toolbar density without changing tabs",
+                await Click(ControlNamed(density ? "Turn off compact controls" : "Use compact controls")) &&
+                state.CompactControls != density && Current == before);
+            SetCompactControls(density);
+        }
+        Dismiss(false);
+        // Choosing a provider rebuilds the start page, including its text box.
+        input = pages[Current.Id].Input!;
+        input.Text = "sample";
+        await Layout();
+        check("Typing replaces the shortcut with Go", StartControl("Search tabs and tools")?.Visibility == Visibility.Collapsed &&
+            ClickableAtCenter(StartControl("Open  Enter")));
+        input.Text = "";
+        await Layout();
+        check("Clearing search brings back the shortcut", ClickableAtCenter(StartControl("Search tabs and tools")));
         string oldStart = state.StartColor;
         check("Customize start page opens from the pencil", await Click(StartControl("Customize start page")) &&
             overlay == "Start page" && await Click(ControlNamed("Sage background")) && state.StartColor == "Sage");
@@ -98,6 +121,15 @@ internal sealed partial class BrowserWindow
         await Layout();
         check("Toolbar lets pointer input reach More, profile, appearance and downloads", new[] { more, profileButton, appearanceToggle, downloadButton, addonButton }
             .All(b => ClickableAtCenter(b) && AcceptsInput(b)));
+        MainMenu();
+        root.UpdateLayout();
+        await Task.Delay(32);
+        check("Menu actions accept input during the entrance transition", MenuOpen &&
+            ClickableAtCenter(Item("New tab")) && ClickableAtCenter(Item("Extensions")) && ClickableAtCenter(more));
+        CloseMenu();
+        root.UpdateLayout();
+        check("Interrupting a menu transition releases the surface immediately", !MenuOpen &&
+            menuSurface.Visibility == Visibility.Collapsed && ClickableAtCenter(addonButton));
         check("Toolbar opens Extensions and returns from HaramBlur", await Click(addonButton) && overlay == "Add-ons" &&
             await Click(ControlNamed("HaramBlur")) && overlay == "HaramBlur" && await Click(ControlNamed("Extensions")) && overlay == "Add-ons");
         Dismiss();

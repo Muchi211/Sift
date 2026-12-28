@@ -146,6 +146,21 @@ internal sealed partial class BrowserWindow
                     viewport.ChangeView(null, viewport.ScrollableHeight * .65, null, true);
                     await Task.Delay(165);
                     check("Continuous PDF scrolling advances the current page", file.Page > 2 && reader.Resident is >= 2 and <= 5);
+                    // Reverse direction within a burst and between frames while
+                    // the previous range may still be rendering. Do not use Turn
+                    // here, since it would also force a synchronous refresh.
+                    for (int burst = 0; burst < 3; burst++)
+                    {
+                        foreach (double fraction in new[] { .04, .84, .35, .93, .12 })
+                            viewport.ChangeView(null, viewport.ScrollableHeight * (burst % 2 == 0 ? fraction : 1 - fraction), null, true);
+                        await Task.Delay(16);
+                    }
+                    viewport.ChangeView(null, viewport.ScrollableHeight, null, true);
+                    bool AtEnd() => file.Page + 1 == file.Pdf?.PageCount && reader.Displayed &&
+                        Math.Abs(viewport.VerticalOffset - viewport.ScrollableHeight) <= 2;
+                    for (int i = 0; i < 80 && !AtEnd(); i++) await Task.Delay(25);
+                    await Task.Delay(80);
+                    check("Rapid PDF scroll reversals settle on the rendered last page", AtEnd() && reader.Resident is >= 2 and <= 5);
                     await file.Turn(3);
                     page.Surface.Width = 365;
                     root.UpdateLayout();

@@ -17,8 +17,8 @@ internal sealed partial class BrowserWindow
     static readonly string[] StartColors = ["Mist", "Sage", "Sand", "Lilac", "Plain"];
     static (uint Top, uint Middle, uint Base) StartShades(string name, bool night) => (name, night) switch
     {
-        ("Mist", false) => (0xf9fbff, 0xf4f8ff, 0xe3edfc),
-        ("Mist", true) => (0x1f2025, 0x1c212b, 0x1e2a3c),
+        ("Mist", false) => (0xffffff, 0xfafcff, 0xeaf2ff),
+        ("Mist", true) => (0x1c1e22, 0x1b1f26, 0x192436),
         ("Sage", false) => (0xfcfdf9, 0xf3f8f4, 0xe0eee6),
         ("Sage", true) => (0x202322, 0x1d2625, 0x1b3531),
         ("Sand", false) => (0xfffcf9, 0xfff8ee, 0xf9e6d6),
