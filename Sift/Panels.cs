@@ -1,0 +1,356 @@
+namespace Sift;
+
+internal sealed partial class BrowserWindow
+{
+    void ShowPanel(string type)
+    {
+        var panel = GridOf(null, [Auto, Auto, Star()]);
+        var top = GridOf([Star(), Auto]);
+        top.Padding = new(20, 14, 13, 10);
+        top.Add(Text(type, 20, Ink, true));
+        var x = top.Add(Tool("\uE711", "Close panel", () => Dismiss()), 1);
+        panel.Add(top);
+        var content = Stack(10);
+        content.Margin = new(20, 6, 18, 20);
+        var search = new TextBox { PlaceholderText = "Search " + type.ToLowerInvariant(), Margin = new(18, 3, 18, 10), IsSpellCheckEnabled = false, MaxLength = 255 };
+        Name(search, "Search " + type, false);
+        var scroll = panel.Add(Scroller(content), 0, 2);
+        if (type == "Settings")
+        {
+            Settings(content);
+            Pop(type, panel, x);
+            return;
+        }
+        if (type == "Shortcuts")
+        {
+            foreach (var action in keys)
+            {
+                var line = GridOf([Star(), Auto]);
+                line.Add(Text(action.Action, 13));
+                line.Add(Text(action.Keys, 12, Muted, true), 1);
+                content.Children.Add(line);
+            }
+            Pop(type, panel, x);
+            return;
+        }
+        panel.Add(search, 0, 1);
+        bool history = type == "History", files = type == "Downloads";
+        int take = 50;
+        void List()
+        {
+            content.Children.Clear();
+            bool Match(string s) => s.Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase);
+            if (files)
+            {
+                foreach (var op in downloads)
+                {
+                    var label = Path.GetFileName(op.ResultFilePath);
+                    if (!Match(label))
+                        continue;
+                    var download = Stack(5);
+                    download.Children.Add(Text(label, 14, Ink, true));
+                    download.Children.Add(Text($"{op.State}   ·   {op.BytesReceived / 1024d / 1024d:F1} MB   ·   {Navigation.Authority(op.Uri)}", 12, Muted));
+                    if (op.State == CoreWebView2DownloadState.InProgress)
+                    {
+                        var actions = Stack(8, true);
+                        actions.Children.Add(LabelButton(op.CanResume ? "Resume" : "Pause", () => { if (op.CanResume) op.Resume(); else op.Pause(); List(); }));
+                        actions.Children.Add(LabelButton("Cancel", () => { op.Cancel(); List(); }));
+                        download.Children.Add(actions);
+                    }
+                    content.Children.Add(download);
+                    content.Children.Add(Rule());
+                }
+                if (content.Children.Count == 0)
+                    content.Children.Add(Prose("No downloads in this session. Files you save stay in your chosen download folder."));
+                if (pages.GetValueOrDefault(Current.Id)?.Core is { } c)
+                    content.Children.Add(LabelButton("Open page downloads", () => { Dismiss(); c.OpenDefaultDownloadDialog(); }));
+                return;
+            }
+            var collection = history ? state.History : state.Bookmarks;
+            var links = collection.Where(l => Match(l.Title) || Match(l.Url)).ToList();
+            if (links.Count == 0)
+                content.Children.Add(Prose(search.Text != "" ? "No matches" : history ?
+                state.Remember ? "Pages from regular tabs will appear here." : "History is off in this profile. Private tabs are never added." : "Press Ctrl+D on a page to bookmark it."));
+            foreach (var l in links.Take(take))
+            {
+                var row = GridOf([Star(), Auto]);
+                var body = GridOf([Px(24), Star()]);
+                body.Add(Monogram(l.Title, 21));
+                var desc = body.Add(Stack(2), 1);
+                desc.Margin = new(9, 0, 1, 0);
+                desc.VerticalAlignment = V.Center;
+                desc.Children.Add(Text(l.Title, 13));
+                desc.Children.Add(Text(Navigation.Authority(l.Url) + (history ? "   ·   " + l.When.LocalDateTime.ToString("dd MMM, HH:mm") : ""), 11.5, Muted));
+                var open = row.Add(Clickable(body, l.Url, () => Go(l.Url), 45));
+                open.Padding = new(4, 1, 4, 1);
+                open.HorizontalContentAlignment = H.Stretch;
+                open.RightTapped += (_, e) =>
+                {
+                    e.Handled = true;
+                    var m = new MenuFlyout();
+                    m.Option("Open in new tab", () => NewTab(l.Url, Current.Private));
+                    m.Option("Copy address", () => CopyText(l.Url));
+                    m.ShowMenu(open);
+                };
+                row.Add(Tool("\uE711", "Remove " + l.Title, () => { collection.Remove(l); Save(true); List(); RefreshBlanks(); RenderBar(); }, 26, 11), 1);
+                content.Children.Add(row);
+            }
+            if (links.Count > take)
+                content.Children.Add(LabelButton("Show more", () => { take += 50; List(); }));
+            if (history && collection.Count > 0)
+            {
+                content.Children.Add(Rule());
+                var clear = LabelButton("Clear history…", () => { });
+                clear.Click += (_, _) =>
+                {
+                    MenuFlyout m = new();
+                    m.Option("Clear Sift history and closed tabs", () => { collection.Clear(); closed.Clear(); Save(true); List(); RefreshBlanks(); });
+                    m.ShowMenu(clear);
+                };
+                content.Children.Add(clear);
+            }
+        }
+        search.TextChanged += (_, _) => { take = 50; List(); scroll.ChangeView(null, 0, null, true); };
+        List();
+        Pop(type, panel, search);
+    }
+    void RefreshBlanks()
+    {
+        foreach (var p in pages.Values.Where(p => p.Tab.IsBlank))
+            Blank(p);
+    }
+    void Settings(StackPanel content)
+    {
+        void Group(string title)
+        {
+            if (content.Children.Count > 0)
+                content.Children.Add(Rule());
+            content.Children.Add(Text(title, 14, Ink, true));
+        }
+        void Pick(string label, string[] options, string selected, Action<string> set)
+        {
+            var row = GridOf([Star(), Auto]);
+            row.Add(Text(label, 13));
+            var box = row.Add(new ComboBox { ItemsSource = options, SelectedItem = selected, MinWidth = 145, FontSize = 13 }, 1);
+            Name(box, label, false);
+            box.SelectionChanged += (_, _) => { if (box.SelectedItem is string value) { set(value); Dirty(); } };
+            content.Children.Add(row);
+        }
+        void Switch(string name, bool value, Action<bool> update)
+        {
+            var row = GridOf([Star(), Auto]);
+            row.Add(Prose(name, 13, Ink));
+            var toggle = row.Add(new ToggleSwitch { IsOn = value, OnContent = "", OffContent = "", MinWidth = 0, Width = 54 }, 1);
+            Name(toggle, name, false);
+            toggle.Toggled += (_, _) => { update(toggle.IsOn); Dirty(); };
+            content.Children.Add(row);
+        }
+        Group("General");
+        content.Children.Add(RowLink("\uE77B", "Profiles", Navigation.Clean(Profile.Name, 12), ShowProfiles));
+        content.Children.Add(RowLink("\uE895", "Check for updates", InstalledVersion.ToString(), ShowUpdates));
+        content.Children.Add(RowLink("\uE774", "Connection check", "", ConnectionPanel));
+        Pick("Search engine", Navigation.Engines.Keys.ToArray(), state.Engine, v => { state.Engine = v; RefreshBlanks(); });
+        Switch("Open new tabs in text view", state.TextFirst, v => { state.TextFirst = v; RefreshBlanks(); });
+        content.Children.Add(Prose("Text view requests public text and links without scripts, sign-ins or video. It uses DuckDuckGo Lite for DuckDuckGo searches. Some sites need full pages.", 12));
+        Pick("Appearance", ["System", "Light", "Dark"], state.Theme, v =>
+        {
+            state.Theme = v;
+            root.RequestedTheme = v == "Light" ? ElementTheme.Light : v == "Dark" ? ElementTheme.Dark : ElementTheme.Default;
+            DispatcherQueue.TryEnqueue(() => { Paint(); if (overlay == "Settings") ShowPanel("Settings"); });
+        });
+        Pick("Tab position", ["Left", "Top"], state.TopTabs ? "Top" : "Left", v => { state.TopTabs = v == "Top"; RenderTabs(); LayoutPages(); });
+        Switch("Reduce animations", state.ReduceMotion, v => state.ReduceMotion = v);
+        Switch("Show shortcuts on new tabs", state.ShowRecent, v => { state.ShowRecent = v; RefreshBlanks(); });
+        Group("Tabs");
+        if (!state.PrivateByDefault)
+            Switch("Reopen regular tabs at startup", state.Restore, v =>
+            {
+                state.Restore = v;
+                if (!v)
+                    Save(true);
+            });
+        else
+            content.Children.Add(Prose("Tab restore is off while new tabs are private by default.", 12));
+        var delays = new Dictionary<string, int> { { "Never", 0 }, { "1 minute", 1 }, { "5 minutes", 5 }, { "15 minutes", 15 }, { "30 minutes", 30 }, { "1 hour", 60 } };
+        Pick("Sleep idle tabs", delays.Keys.ToArray(), delays.First(kv => kv.Value == state.SleepMinutes).Key, v =>
+        {
+            state.SleepMinutes = delays[v];
+            if (state.SleepMinutes == 0)
+                foreach (var p in pages.Values)
+                    Wake(p);
+        });
+        content.Children.Add(Prose("Pinned pages, active downloads and tabs playing audio stay awake.", 12));
+        Group("Audio and passwords");
+        content.Children.Add(RowLink("\uE767", "NoMusic", "Ctrl+Alt+F", ShowNoMusic));
+        content.Children.Add(RowLink("\uE890", "HaramBlur", "Ctrl+Alt+B", ShowHaramBlur));
+        content.Children.Add(RowLink("\uE72E", "iCloud Passwords", "Ctrl+Shift+P", OpenPasswords));
+        content.Children.Add(Prose("Opens Apple’s Windows app for manual use. Sift cannot see or fill your iCloud passwords.", 12));
+        Group("Privacy");
+        Switch("New tabs private by default", state.PrivateByDefault, v =>
+        {
+            state.PrivateByDefault = v;
+            if (v)
+            {
+                state.Restore = false;
+                Save(true);
+            }
+            DispatcherQueue.TryEnqueue(() => { if (overlay == "Settings") ShowPanel("Settings"); });
+            Notify(v ? "New tabs will be private. Existing tabs stay as they are." : "New tabs will use this profile's normal sign-ins.");
+        });
+        content.Children.Add(Prose("Ctrl+N opens a regular tab with this profile's sign-ins. Ctrl+Shift+N opens a private tab. Bookmarks, pins and downloads stay on this PC.", 12));
+        content.Children.Add(RowLink("\uE74D", "Clear browsing data", "", DataPanel));
+        Switch("Strict tracking prevention", state.StrictTracking, v =>
+        {
+            state.StrictTracking = v;
+            foreach (var tab in pages.Values)
+                if (tab.Core != null)
+                    SetTracking(tab.Core);
+        });
+        Switch("Block website permission requests", state.BlockPermissions, v => state.BlockPermissions = v);
+        content.Children.Add(Prose("This blocks permission prompts for the camera, microphone, location and other devices. Turn it off to let WebView2 handle individual requests.", 12));
+        content.Children.Add(RowLink("\uEA18", "uBlock Origin", "Manage", ShowExtensions));
+        Switch("Block ads and trackers", state.ShieldOn, v => { state.ShieldOn = v; RenderBar(); Notify("Reload open pages to apply all changes."); });
+        Switch("YouTube ad controls", state.YouTubeProtection, v => { state.YouTubeProtection = v; Notify("Reload YouTube tabs to apply the change."); });
+        content.Children.Add(Prose($"Sift checks {Shield.Size:N0} domains locally in regular and private tabs. On YouTube, it hides ad placements, mutes detected video ads and selects Skip when available. Some ads may still play.", 12));
+        if (state.Exceptions.Count > 0)
+            content.Children.Add(LabelButton($"Reset site exceptions ({state.Exceptions.Count})", () => { state.Exceptions.Clear(); Dirty(); RenderBar(); ShowPanel("Settings"); }));
+        Switch("Remember browsing history", state.Remember, v => state.Remember = v);
+        content.Children.Add(Prose("History and session restore control Sift’s list of pages. The WebView2 runtime can retain site data in regular tabs.", 12));
+        content.Children.Add(RowLink("\uE81C", "Manage history", "Ctrl+H", () => ShowPanel("History")));
+        content.Children.Add(RowLink("\uE734", "Manage bookmarks", "", () => ShowPanel("Bookmarks")));
+        Group("Sift for Windows");
+        content.Children.Add(RowLink("\uE765", "Keyboard shortcuts", "", () => ShowPanel("Shortcuts")));
+        content.Children.Add(RowLink("\uE946", "Privacy and licenses", "", ShowNotices));
+        content.Children.Add(Prose("Preview 0.2   ·   Independent Windows adaptation of Search by Office Commun. Built with WinUI 3 and Microsoft Edge WebView2.", 12));
+        content.Children.Add(Prose("Sessions and preferences stay in your Windows profile. Sift has no analytics or cloud sync. The embedded browser and websites have their own data policies.", 12));
+        if (pages.GetValueOrDefault(Current.Id)?.Core is { } c)
+            content.Children.Add(Prose("WebView2 " + c.Environment.BrowserVersionString, 12));
+    }
+
+    bool clearing;
+    void DataPanel()
+    {
+        var panel = GridOf(null, [Auto, Star()]);
+        var title = GridOf([Star(), Auto]);
+        title.Padding = new(20, 14, 13, 8);
+        title.Add(Text("Clear browsing data", 19, Ink, true));
+        var close = title.Add(Tool("\uE711", "Close", () => Dismiss()), 1);
+        panel.Add(title);
+        var body = Stack(12);
+        body.Margin = new(20, 8, 20, 20);
+        panel.Add(Scroller(body), 0, 1);
+        body.Children.Add(Prose("Only the " + Profile.Name + " profile is affected. Bookmarks, pins, downloaded files and other profiles stay as they are.", 13, Ink));
+        body.Children.Add(Rule());
+        body.Children.Add(Text("Sift activity", 14, Ink, true));
+        body.Children.Add(Prose("Clear the history list and recently closed tabs. Turn off tab restore and replace its backup. Open tabs stay open.", 13));
+        var activity = LabelButton("Clear Sift activity", () => { });
+        activity.Click += (_, _) =>
+        {
+            MenuFlyout confirm = new();
+            confirm.Option("Clear activity in " + Profile.Name, () =>
+            {
+                ClearActivity();
+                if (!savingError)
+                    Notify("Sift activity cleared for " + Profile.Name + ".");
+            });
+            confirm.ShowMenu(activity);
+        };
+        body.Children.Add(activity);
+        body.Children.Add(Rule());
+        body.Children.Add(Text("Regular browsing data", 14, Ink, true));
+        body.Children.Add(Prose("Clear WebView2 cookies, site storage, cache and browsing and download history. This signs you out of websites. Open sites may save new data.", 13));
+        var clear = LabelButton("Clear website data", () => { });
+        var status = Prose(clearing ? "A request is in progress." : "", 13);
+        clear.Click += (_, _) =>
+        {
+            MenuFlyout confirm = new();
+            confirm.Option("Clear website data and sign out", async () =>
+            {
+                if (clearing || quitting)
+                    return;
+                clear.IsEnabled = false;
+                clearing = true;
+                status.Foreground = Muted;
+                status.Text = "Clearing regular browsing data.";
+                try
+                {
+                    var core = pages.Values.FirstOrDefault(p => !p.Tab.Private && p.Core != null)?.Core ?? await ExtensionCore();
+                    if (core.Profile.IsInPrivateModeEnabled || !string.Equals(core.Profile.ProfileName, "Profile_" + profileId.ToString("N"), StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Wrong WebView2 profile.");
+                    await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.AllSite |
+                        CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.BrowsingHistory |
+                        CoreWebView2BrowsingDataKinds.DownloadHistory);
+                    if (quitting)
+                        return;
+                    downloads.RemoveAll(op => op.State != CoreWebView2DownloadState.InProgress);
+                    status.Foreground = Good;
+                    status.Text = "WebView2 cleared this profile's website data.";
+                }
+                catch (Exception error)
+                {
+                    if (quitting)
+                        return;
+                    status.Foreground = Warning;
+                    status.Text = $"WebView2 could not confirm clearing this profile (0x{error.HResult:X8}).";
+                }
+                finally
+                {
+                    clearing = false;
+                    if (!quitting)
+                    {
+                        clear.IsEnabled = true;
+                        Notify(status.Text);
+                    }
+                }
+            });
+            confirm.ShowMenu(clear);
+        };
+        body.Children.Add(clear);
+        body.Children.Add(status);
+        body.Children.Add(Rule());
+        body.Children.Add(Prose("To end a private session, close all private tabs in this profile.", 12));
+        Pop("Data", panel, close);
+    }
+    void ClearActivity()
+    {
+        state.ClearActivity();
+        closed.Clear();
+        Save(true);
+        RefreshBlanks();
+        RenderBar();
+    }
+    void ShowNotices()
+    {
+        var panel = GridOf(null, [Auto, Auto, Star()]);
+        var title = GridOf([Star(), Auto]);
+        title.Padding = new(20, 14, 13, 8);
+        title.Add(Text("Privacy and licenses", 19, Ink, true));
+        var close = title.Add(Tool("\uE711", "Close", () => Dismiss()), 1);
+        panel.Add(title);
+        string[] files = ["Sift.txt","Filter-sources.txt","NoMusic-ISC.txt","FastEnhancer-MIT.txt","RNNoise-BSD.txt","HaramBlur-AGPL.txt","HaGeZi-GPL.txt","LICENSE-Search.txt","HtmlAgilityPack.txt","WebView2-License.txt","WebView2-Notices.txt",
+            "WinAppSDK-License.txt","WinAppSDK-Notices.txt","WinUI-Notices.txt","NET-License.txt","NET-Notices.txt"];
+        var picker = panel.Add(new ComboBox { Margin = new(20, 5, 17, 12), ItemsSource = files, HorizontalAlignment = H.Stretch }, 0, 1);
+        Name(picker, "Select license or privacy notice", false);
+        var content = Prose("", 13, Ink);
+        content.Margin = new(20, 4, 20, 22);
+        content.IsTextSelectionEnabled = true;
+        var scroll = panel.Add(Scroller(content), 0, 2);
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedIndex < 0)
+                return;
+            try
+            {
+                string path = Path.Combine(AppContext.BaseDirectory, "Notices", files[picker.SelectedIndex]);
+                content.Text = File.ReadAllText(path);
+                scroll.ChangeView(null, 0, null, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                content.Text = "This notice could not be opened. Check the Notices folder next to Sift.exe.";
+            }
+        };
+        picker.SelectedIndex = 0;
+        Pop("Notices", panel, close);
+    }
+}

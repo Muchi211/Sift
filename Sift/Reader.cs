@@ -1,0 +1,160 @@
+using System.Text.Json;
+namespace Sift;
+
+internal sealed partial class BrowserWindow
+{
+    async Task ReadNetwork(PageState p, string url, bool remember = true)
+    {
+        if (p.Disposed || !Navigation.Web(url))
+            return;
+        p.ReadCancel?.Cancel();
+        p.ReadCancel?.Dispose();
+        using var limit = new CancellationTokenSource();
+        p.ReadCancel = limit;
+        int ticket = ++p.Ticket;
+        if (remember && p.TextMode && p.Tab.Url != url)
+        {
+            p.Back.Push(p.Tab.Url);
+            p.Forward.Clear();
+        }
+        p.CloseWeb();
+        p.TextMode = true;
+        p.Tab.Url = url;
+        p.Tab.Title = "";
+        p.Loading = true;
+        p.Failure = null;
+        p.Article = null;
+        var label = Text("Opening text view…", 14, Muted);
+        label.HorizontalAlignment = H.Center;
+        p.Content(label);
+        Changed();
+        try
+        {
+            var doc = await Article.Fetch(url, limit.Token);
+            if (p.Disposed || p.Ticket != ticket)
+                return;
+            p.Tab.Url = doc.Url;
+            p.Tab.Title = doc.Title;
+            p.Article = doc;
+            state.Record(p.Tab);
+            ShowArticle(p);
+        }
+        catch (Exception e)
+        {
+            if (!p.Disposed && p.Ticket == ticket)
+                ShowProblem(p, e is OperationCanceledException ? "The request timed out." : e.Message);
+        }
+        finally
+        {
+            if (p.ReadCancel == limit)
+                p.ReadCancel = null;
+            if (!p.Disposed && p.Ticket == ticket)
+            {
+                p.Loading = false;
+                Changed();
+            }
+        }
+    }
+    async void ToggleReader(BrowserTab tab)
+    {
+        if (!pages.TryGetValue(tab.Id, out var p) || tab.IsBlank)
+            return;
+        Dismiss(false);
+        if (p.TextMode)
+        {
+            _ = Navigate(p, tab.Url, true);
+            return;
+        }
+        if (p.Article != null)
+        {
+            p.Article = null;
+            p.Content(null);
+            RenderBar();
+            p.View?.Focus(FocusState.Programmatic);
+            return;
+        }
+        if (p.Core == null || p.Failure != null)
+        {
+            await ReadNetwork(p, tab.Url, false);
+            return;
+        }
+        var ticket = p.Ticket;
+        string original = tab.Url;
+        try
+        {
+            var json = await p.Core.ExecuteScriptAsync("""
+                (()=>{const container=document.querySelector("article, main, [role=main]")||document.body;
+                if(!container)return "";
+                return container.outerHTML.slice(0,3200000);})()
+                """);
+            var html = JsonSerializer.Deserialize<string>(json) ?? "";
+            var doc = await Task.Run(() => Article.Extract(original, html));
+            if (p.Disposed || ticket != p.Ticket || original != tab.Url)
+                return;
+            p.Article = doc.Title == Navigation.Authority(original) ? doc with
+            {
+                Title = tab.Label
+            } : doc;
+            ShowArticle(p);
+            RenderBar();
+        }
+        catch { Notify("No readable article was found on this page."); }
+    }
+    void ShowArticle(PageState page)
+    {
+        if (page.Article is not { } doc)
+            return;
+        var root = GridOf(null, [Auto, Star()]);
+        var toolbar = GridOf([Star(), Auto, Auto, Auto]);
+        toolbar.Padding = new(14, 5, 14, 5);
+        toolbar.Background = Tile;
+        toolbar.Add(Text(page.TextMode ? "Text view" : "Reading mode", 12, Muted, true));
+        void Scale(double d)
+        {
+            page.Tab.Zoom = Math.Clamp(page.Tab.Zoom + d, 0.7, 1.8);
+            ShowArticle(page);
+            Dirty();
+        }
+        toolbar.Add(Tool("\uE738", "Smaller text", () => Scale(-0.1)), 1);
+        toolbar.Add(Tool("\uE710", "Larger text", () => Scale(.1)), 2);
+        toolbar.Add(Clickable(Text(page.TextMode ? "Full page" : "Done", 13, Accent, true), "Return to page", () => ToggleReader(page.Tab), 30), 3);
+        root.Add(toolbar);
+        var content = Stack(18);
+        content.Padding = new(32, 48, 32, 96);
+        content.MaxWidth = 770;
+        content.HorizontalAlignment = H.Stretch;
+        var from = Text(Navigation.Authority(doc.Url), 12, Muted, true);
+        content.Children.Add(from);
+        var heading = Prose(doc.Title, 29 * page.Tab.Zoom, Ink);
+        heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        heading.FlowDirection = Rtl(doc.Title) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        heading.IsTextSelectionEnabled = true;
+        content.Children.Add(heading);
+        foreach (var item in doc.Items)
+        {
+            bool rtl = Rtl(item.Text);
+            if (item.Link != null)
+            {
+                var name = Prose(item.Text, 15.5 * page.Tab.Zoom, Accent);
+                name.FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                var b = Clickable(name, item.Link, () => { FocusPane(page.Tab); _ = Navigate(page, item.Link); }, double.NaN);
+                b.MinHeight = 23;
+                b.Padding = new(0);
+                b.HorizontalAlignment = rtl ? H.Right : H.Left;
+                content.Children.Add(b);
+                continue;
+            }
+            var line = Prose(item.Text, (item.Level == 1 ? 22 : rtl ? 21 : 18) * page.Tab.Zoom, Ink);
+            line.FontFamily = new FontFamily(item.Level == 1 ? "Segoe UI Variable Display, Segoe UI" : rtl ? "Calibri, Segoe UI" : "Georgia, Cambria");
+            line.FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            if (item.Level == 1)
+                line.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            line.LineHeight = line.FontSize * (rtl ? 1.88 : 1.6);
+            line.IsTextSelectionEnabled = true;
+            content.Children.Add(line);
+        }
+        root.Add(Scroller(content), 0, 1);
+        page.Content(root);
+        Fade(root);
+    }
+}

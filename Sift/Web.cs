@@ -1,0 +1,544 @@
+using Microsoft.UI.Xaml.Media.Imaging;
+using System.Text.Json;
+using Windows.Storage.Streams;
+
+namespace Sift;
+
+internal sealed class PageState : IDisposable
+{
+    internal readonly BrowserTab Tab;
+    internal readonly Border Frame = new();
+    internal readonly Grid Body = new();
+    internal readonly Border Surface = new();
+    internal WebView2? View;
+    internal CoreWebView2? Core;
+    internal BitmapImage? Favicon;
+    internal bool Loading, Sleeping, Suspending, Disposed, Playing, TextMode;
+    internal int Blocked, Ticket, Downloads;
+    internal string? MaskScriptId;
+    internal string PausedHost = "";
+    internal bool FilteringAudio;
+    internal ulong NavigationId;
+    internal string? Failure;
+    internal DateTimeOffset LastHidden = DateTimeOffset.Now;
+    internal Task? Starting;
+    internal CancellationTokenSource? ReadCancel;
+    internal Article? Article;
+    internal TextBox? Input;
+    internal string Draft = "";
+    internal Stack<string> Back = new(), Forward = new();
+    internal PageState(BrowserTab t, Brush background)
+    {
+        Tab = t;
+        Frame.Child = Body;
+        Body.Background = background;
+        Body.Add(Surface);
+    }
+    internal void Content(FrameworkElement? content)
+    {
+        if (!Tab.IsBlank)
+        {
+            Input = null;
+            Draft = "";
+        }
+        Surface.Background = Body.Background;
+        Surface.Child = content;
+        Surface.Visible(content != null);
+    }
+    internal void CloseWeb()
+    {
+        var view = View;
+        View = null;
+        Core = null;
+        MaskScriptId = null;
+        Starting = null;
+        if (view != null)
+        {
+            Body.Children.Remove(view);
+            try
+            {
+                view.Close();
+            }
+            catch { }
+        }
+        Playing = Sleeping = Suspending = FilteringAudio = false;
+    }
+    public void Dispose()
+    {
+        Disposed = true;
+        Ticket++;
+        ReadCancel?.Cancel();
+        ReadCancel?.Dispose();
+        CloseWeb();
+    }
+}
+
+internal sealed partial class BrowserWindow
+{
+    Task<CoreWebView2Environment>? environment;
+    readonly List<CoreWebView2DownloadOperation> downloads = [];
+    async Task<CoreWebView2Environment> Engine()
+    {
+        var task = environment ??= CoreWebView2Environment.CreateWithOptionsAsync(null, Profiles.WebViewFor(profileId),
+            new CoreWebView2EnvironmentOptions
+            {
+                AreBrowserExtensionsEnabled = true,
+                EnableTrackingPrevention = true,
+                AllowSingleSignOnUsingOSPrimaryAccount = false
+            }).AsTask();
+        try
+        {
+            return await task;
+        }
+        catch { if (environment == task) environment = null; throw; }
+    }
+    async Task InitializeWeb(PageState p)
+    {
+        var env = await Engine();
+        if (p.Disposed)
+            return;
+        var controller = Controller(env, p.Tab.Private);
+        var view = new WebView2 { HorizontalAlignment = H.Stretch, VerticalAlignment = V.Stretch };
+        p.View = view;
+        Exception? problem = null;
+        view.CoreWebView2Initialized += (_, e) => problem = e.Exception;
+        view.GotFocus += (_, _) => FocusPane(p.Tab);
+        p.Body.Children.Insert(0, view);
+        await view.EnsureCoreWebView2Async(env, controller);
+        if (p.Disposed || p.View != view)
+            return;
+        var core = view.CoreWebView2 ?? throw problem ?? new InvalidOperationException("WebView2 did not return a page.");
+        p.Core = core;
+        if (p.Tab.Private && !core.Profile.IsInPrivateModeEnabled)
+            throw new InvalidOperationException("Private browsing could not be enabled.");
+        core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.IsWebMessageEnabled = false;
+        core.Settings.IsPasswordAutosaveEnabled = false;
+        core.Settings.IsGeneralAutofillEnabled = false;
+        core.Settings.AreDevToolsEnabled = true;
+        core.Settings.IsStatusBarEnabled = true;
+        core.Settings.IsZoomControlEnabled = true;
+        core.PermissionRequested += (_, e) =>
+        {
+            e.SavesInProfile = false;
+            if (state.BlockPermissions)
+                e.State = CoreWebView2PermissionState.Deny;
+        };
+        SetTracking(core);
+        if (!p.Tab.Private)
+            ObserveExtensions(core.Profile);
+        core.IsMuted = p.Tab.Muted;
+        ApplyTheme(p);
+        bool Live() => !quitting && !p.Disposed && p.View == view;
+        core.NavigationStarting += (_, e) =>
+        {
+            if (!Live() || !Navigation.Web(e.Uri))
+            {
+                e.Cancel = true;
+                if (Live() && e.Uri != "about:blank")
+                    Notify("Only HTTP and HTTPS links can open here.");
+                return;
+            }
+            if (p.NavigationId != e.NavigationId)
+            {
+                p.NavigationId = e.NavigationId;
+                p.FilteringAudio = false;
+                if (p.PausedHost != Navigation.Host(e.Uri))
+                    p.PausedHost = "";
+                p.Blocked = 0;
+                p.Favicon = null;
+                p.Tab.Title = "";
+                p.Article = null;
+                p.Failure = null;
+                p.Content(null);
+            }
+            p.Loading = true;
+            p.Tab.Url = e.Uri;
+            Changed();
+        };
+        core.SourceChanged += (_, _) =>
+        {
+            if (!Live() || !Navigation.Web(core.Source))
+                return;
+            p.Tab.Url = core.Source;
+            Changed();
+        };
+        core.HistoryChanged += (_, _) => { if (Live()) Changed(); };
+        core.DocumentTitleChanged += (_, _) =>
+        {
+            if (!Live() || p.Failure != null)
+                return;
+            p.Tab.Title = Navigation.Clean(core.DocumentTitle);
+            Changed();
+        };
+        core.DOMContentLoaded += (sender, e) =>
+        {
+            if (Live() && p.NavigationId == e.NavigationId && Protects(p, Navigation.Host(core.Source)))
+                _ = HideSlots(p);
+        };
+        core.NavigationCompleted += (sender, e) =>
+        {
+            if (!Live() || p.NavigationId != e.NavigationId)
+                return;
+            p.Loading = false;
+            if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+            {
+                if (e.HttpStatusCode < 400)
+                {
+                    ShowProblem(p, "The page did not load. " + e.WebErrorStatus);
+                    Changed();
+                    return;
+                }
+            }
+            if (Navigation.Web(core.Source))
+                p.Tab.Url = core.Source;
+            p.Tab.Title = Navigation.Clean(core.DocumentTitle);
+            if (e.IsSuccess || e.HttpStatusCode >= 400)
+            {
+                ReleasePage(p, e.HttpStatusCode);
+                state.Record(p.Tab);
+                if (Protects(p, Navigation.Host(p.Tab.Url)))
+                    _ = HideSlots(p);
+                App.TraceCheck($"WebView2 HTTP {e.HttpStatusCode} {Navigation.Authority(p.Tab.Url)} {p.Tab.Title}");
+            }
+            Changed();
+        };
+        core.FaviconChanged += async (_, _) =>
+        {
+            if (!Live())
+                return;
+            try
+            {
+                var source = core.Source;
+                using var icon = await core.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
+                if (icon == null || icon.Size > 500000 || icon.Size == 0)
+                    return;
+                var img = new BitmapImage { DecodePixelWidth = 32 };
+                await img.SetSourceAsync(icon);
+                if (Live() && core.Source == source)
+                {
+                    p.Favicon = img;
+                    Changed();
+                }
+            }
+            catch { /* A missing site icon keeps its initial. */ }
+        };
+        core.NewWindowRequested += (_, e) =>
+        {
+            e.Handled = true;
+            if (!Live())
+                return;
+            if (e.IsUserInitiated && Navigation.Web(e.Uri))
+            {
+                string url = e.Uri;
+                DispatcherQueue.TryEnqueue(() => { if (Live()) OpenFromPage(p, url); });
+            }
+            else
+                Notify("Pop-up blocked");
+        };
+        core.LaunchingExternalUriScheme += (_, e) => { e.Cancel = true; if (Live()) Notify("Opening other apps is disabled in this preview."); };
+        core.WindowCloseRequested += (_, _) => { if (Live() && p.Tab != Current) DispatcherQueue.TryEnqueue(() => CloseTab(p.Tab)); };
+        core.IsDocumentPlayingAudioChanged += (_, _) => { if (Live()) { p.Playing = core.IsDocumentPlayingAudio; Changed(); } };
+        core.ProcessFailed += (_, e) =>
+        {
+            if (!Live() || e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited))
+                return;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!Live())
+                    return;
+                p.CloseWeb();
+                p.Loading = false;
+                ShowProblem(p, "The page process closed. Reload to start it again.");
+                Changed();
+            });
+        };
+        core.DownloadStarting += (_, e) =>
+        {
+            if (!Live())
+            {
+                e.Cancel = true;
+                return;
+            }
+            var op = e.DownloadOperation;
+            p.Downloads++;
+            if (!p.Tab.Private)
+            {
+                downloads.Insert(0, op);
+                if (downloads.Count > 60)
+                    downloads.RemoveAt(downloads.Count - 1);
+            }
+            // Leave the native download confirmation and file picker in control.
+            op.StateChanged += (_, _) =>
+            {
+                if (!Live() || op.State == CoreWebView2DownloadState.InProgress)
+                    return;
+                p.Downloads = Math.Max(0, p.Downloads - 1);
+                Notify(op.State == CoreWebView2DownloadState.Completed ? "Download complete" : "Download interrupted");
+                ReleaseDownload(p, op);
+                if (overlay == "Downloads")
+                    ShowPanel("Downloads");
+            };
+        };
+        core.ContainsFullScreenElementChanged += (_, _) =>
+        {
+            if (Live() && Current == p.Tab && core.ContainsFullScreenElement != full)
+                ToggleFull();
+        };
+        // Include media, document, and worker requests. Each profile owns its environment.
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
+        core.WebResourceRequested += (_, e) =>
+        {
+            if (!Live() || !state.ShieldOn)
+                return;
+            string top = Navigation.Host(p.Tab.Url);
+            if (!Protects(p, top) || !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var dest)
+                || !Shield.ShouldBlock(dest, top, state.YouTubeProtection))
+                return;
+            e.Response = env.CreateWebResourceResponse(null, 204, "No Content", "Cache-Control: no-store");
+            p.Blocked++;
+        };
+        if (state.MediaMask != 0)
+            await SetMask(p, state.MediaMask, false);
+    }
+    void SetTracking(CoreWebView2 core)
+    {
+        try
+        {
+            core.Profile.PreferredTrackingPreventionLevel = state.StrictTracking ?
+                CoreWebView2TrackingPreventionLevel.Strict : CoreWebView2TrackingPreventionLevel.Balanced;
+        }
+        catch { Notify("The runtime could not apply tracking prevention."); }
+    }
+    void ApplyTheme(PageState p)
+    {
+        try
+        {
+            if (p.Core != null)
+                p.Core.Profile.PreferredColorScheme = state.Theme switch
+                {
+                    "Dark" => CoreWebView2PreferredColorScheme.Dark,
+                    "Light" => CoreWebView2PreferredColorScheme.Light,
+                    _ => CoreWebView2PreferredColorScheme.Auto
+                };
+        }
+        catch { }
+    }
+    void OpenFromPage(PageState page, string url)
+    {
+        var source = state.Spaces.FirstOrDefault(s => s.Tabs.Contains(page.Tab));
+        if (source == null)
+            return;
+        if (source == Here)
+            NewTab(url, page.Tab.Private);
+        else
+        {
+            source.Add(url, page.Tab.Private, false);
+            Dirty();
+        }
+    }
+    async Task Navigate(PageState p, string url, bool forceWeb = false)
+    {
+        if (p.Disposed || !Navigation.Web(url))
+            return;
+        if (!forceWeb && (p.TextMode || (state.TextFirst && p.Core == null && p.Failure == null)))
+        {
+            await ReadNetwork(p, url);
+            return;
+        }
+        p.ReadCancel?.Cancel();
+        int ticket = ++p.Ticket;
+        p.TextMode = false;
+        p.Failure = null;
+        p.Article = null;
+        p.Loading = true;
+        p.Tab.Url = url;
+        p.Tab.Title = "";
+        p.Favicon = null;
+        p.Content(null);
+        Changed();
+        try
+        {
+            if (p.Core == null)
+            {
+                p.Starting ??= InitializeWeb(p);
+                await p.Starting.WaitAsync(TimeSpan.FromSeconds(25));
+            }
+            if (p.Disposed || p.Ticket != ticket)
+                return;
+            if (p.Core == null)
+                throw new InvalidOperationException("No page control.");
+            p.Core.Navigate(url);
+            if (Current == p.Tab && overlay == null)
+                p.View?.Focus(FocusState.Programmatic);
+        }
+        catch (Exception e)
+        {
+            if (p.Disposed || p.Ticket != ticket)
+                return;
+            App.TraceCheck("WebView2 initialization / navigation: " + e);
+            p.CloseWeb();
+            p.Loading = false;
+            ShowProblem(p, $"WebView2 could not start (0x{e.HResult:X8}). Check that Microsoft Edge WebView2 Runtime is installed, then retry.");
+            Changed();
+        }
+    }
+    void Go(string target)
+    {
+        var url = Navigation.Resolve(target, state.Engine);
+        if (url == null)
+        {
+            Notify("Enter an HTTP or HTTPS address, or search for a phrase.");
+            return;
+        }
+        Dismiss(false);
+        if (!pages.TryGetValue(Current.Id, out var p))
+            return;
+        _ = Navigate(p, url);
+    }
+    void Travel(int amount)
+    {
+        Dismiss(false);
+        if (!pages.TryGetValue(Current.Id, out var p))
+            return;
+        if (p.TextMode)
+        {
+            var from = amount < 0 ? p.Back : p.Forward;
+            var to = amount < 0 ? p.Forward : p.Back;
+            if (from.TryPop(out var url))
+            {
+                to.Push(p.Tab.Url);
+                _ = ReadNetwork(p, url, false);
+            }
+        }
+        else if (p.Core is { } core)
+        {
+            if (amount < 0 && core.CanGoBack)
+                core.GoBack();
+            else if (amount > 0 && core.CanGoForward)
+                core.GoForward();
+        }
+    }
+    void Reload()
+    {
+        if (!pages.TryGetValue(Current.Id, out var p) || Current.IsBlank)
+            return;
+        if (p.Loading)
+        {
+            p.Ticket++;
+            p.ReadCancel?.Cancel();
+            p.Core?.Stop();
+            p.Loading = false;
+            if (p.Core == null)
+            {
+                p.CloseWeb();
+                ShowProblem(p, "Loading stopped.");
+            }
+            Changed();
+            return;
+        }
+        if (p.TextMode)
+        {
+            _ = ReadNetwork(p, Current.Url, false);
+            return;
+        }
+        if (p.Core != null && p.Failure == null)
+        {
+            p.Content(null);
+            p.Article = null;
+            p.Core.Reload();
+        }
+        else
+            _ = Navigate(p, Current.Url, true);
+    }
+    void ShowProblem(PageState p, string reason)
+    {
+        p.Failure = reason;
+        p.Article = null;
+        var box = Stack(12);
+        box.MaxWidth = 455;
+        box.Padding = new(26);
+        box.VerticalAlignment = V.Center;
+        box.HorizontalAlignment = H.Center;
+        box.Children.Add(Text(Navigation.Authority(p.Tab.Url), 13, Muted));
+        box.Children.Add(Text(p.TextMode ? "No text view available" : "Could not open this page", 23, Ink, true));
+        box.Children.Add(Prose(reason, 14));
+        var actions = Stack(8, true);
+        actions.Margin = new(0, 8, 0, 0);
+        actions.Children.Add(LabelButton(p.TextMode ? "Try full page" : "Retry", () => _ = Navigate(p, p.Tab.Url, true), true));
+        actions.Children.Add(LabelButton(p.TextMode ? "Retry text view" : "Open text view", () => _ = ReadNetwork(p, p.Tab.Url, false)));
+        box.Children.Add(actions);
+        box.Children.Add(Prose("Text view loads public text and links without sign-ins, scripts or video.", 12));
+        p.Content(Scroller(box));
+    }
+    bool Protects(PageState p, string host) => state.ShieldOn && host.Length > 0 &&
+        (p.Tab.Private ? p.PausedHost != host : state.Protect(host));
+    static readonly string YouTubeScript = NoMusic.Resource("YouTube.js");
+    async Task HideSlots(PageState p)
+    {
+        if (p.Core == null)
+            return;
+        try
+        {
+            var core = p.Core;
+            if (state.YouTubeProtection && Shield.YouTubeHost(Navigation.Host(core.Source)))
+                await core.ExecuteScriptAsync(YouTubeScript);
+            if (p.Core != core)
+                return;
+            // Cosmetic selectors from Shield.swift, restricted to explicit ad slots.
+            await p.Core.ExecuteScriptAsync("""
+                (()=>{if(document.getElementById("sift-blocked-slots"))return;const s=document.createElement("style");s.id="sift-blocked-slots";
+                s.textContent='.adsbygoogle,ins.adsbygoogle,[data-ad-slot],[data-ad-client],.ad-placement,.ad-wrapper,.ads-container,[id^="google_ads_"],[id^="div-gpt-ad"],[id^="taboola-"],#taboola-below-article,iframe[src*="doubleclick.net"],iframe[src*="googlesyndication"],iframe[src*="amazon-adsystem"],.ad-slot,.ad-slot-container,.top-banner-ad-container,.ad-leaderboard,.ad-billboard,.ad-giga,.ad-mpu,.ad-mrec,.ad-unit,.adunit,.adslot,.dfp-ad,.gpt-ad,.w_ad{display:none!important}';
+                document.head?.append(s);})();
+                """);
+        }
+        catch { }
+    }
+    async void SleepIdle()
+    {
+        if (state.SleepMinutes == 0)
+            return;
+        foreach (var p in pages.Values.ToList())
+            if ((DateTimeOffset.Now - p.LastHidden).TotalMinutes >= state.SleepMinutes)
+                await Suspend(p);
+    }
+    async Task Suspend(PageState p)
+    {
+        var c = p.Core;
+        if (p.Disposed || p.Loading || p.Sleeping || p.Suspending || p.Frame.Visibility == Visibility.Visible || c == null
+            || p.Playing || p.Tab.Pinned || p.Tab.KeepAwake || p.Downloads > 0)
+            return;
+        p.Suspending = true;
+        try
+        {
+            bool asleep = await c.TrySuspendAsync();
+            if (p.Disposed || p.Core != c)
+                return;
+            p.Sleeping = asleep;
+            if (p.Frame.Visibility == Visibility.Visible)
+                Wake(p);
+            Changed();
+        }
+        catch { }
+        finally { p.Suspending = false; }
+    }
+    void Wake(PageState p)
+    {
+        if (!p.Sleeping)
+            return;
+        try
+        {
+            p.Core?.Resume();
+            p.Sleeping = false;
+            Changed();
+        }
+        catch { }
+    }
+    void Mute(BrowserTab t)
+    {
+        t.Muted = !t.Muted;
+        if (pages.GetValueOrDefault(t.Id)?.Core is { } core)
+            core.IsMuted = t.Muted;
+        Changed();
+    }
+}

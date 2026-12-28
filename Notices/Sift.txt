@@ -1,0 +1,52 @@
+Sift for Windows 0.2.0
+Private preview • December 2026
+
+Sift is an independent Windows adaptation of Search by Office Commun. The name and icon in this preview are separate from the original app. Office Commun, Microsoft and the uBlock Origin contributors have not endorsed this preview.
+
+Data on this PC
+
+New tabs start in private mode. Within each profile, private pages share a temporary WebView2 session. Close all private pages in the profile to end that session. The app refuses to load a requested private page in a regular session if the runtime cannot create a private controller.
+
+Ctrl+N opens a regular tab. Its site data can include cookies, history, local storage and cache kept by WebView2. Sift's own history, recent shortcuts and tab restore are off by default. Website permission requests are blocked by default. Sift disables automatic Windows sign-in, general autofill and password saving in its WebView2 controls.
+
+Sift keeps named profiles, settings and chosen bookmarks and pins under %LOCALAPPDATA%\SiftBrowser. Anyone using this Windows account can access its profiles. Saved files stay on this PC. Archiving or uninstalling preserves profile data. Settings includes separate controls for clearing Sift activity and regular WebView2 data.
+
+Internet access
+
+Sift has no analytics or cloud sync. Searches go to the provider you choose when you submit them. Google is the initial choice. Upgrading to 0.2.0 applies that preference once. Text view requests public text without cookies and uses DuckDuckGo Lite for DuckDuckGo searches. Connection check contacts www.iana.org when you run it. Extension downloads contact GitHub only on request.
+
+Private browsing does not hide your IP address or make you anonymous. Websites, search providers, installed extensions and Microsoft software may collect or send data under their own policies. Microsoft privacy statement
+https://privacy.microsoft.com/privacystatement
+
+Updates
+
+Check GitHub opens the private Sift releases page in a regular tab after you request it. GitHub receives the normal browser request and can ask you to sign in. Sift does not ask for or store an update token. The local ZIP option verifies the signed release manifest and installer on this PC. It stages only a newer verified MSI under %LOCALAPPDATA%\SiftBrowser\Updates after confirmation. Windows Setup opens interactively. The MSI itself has no Authenticode signature.
+
+Additional controls
+
+HaramBlur is optional and registered only for regular tabs on request. The extension can read and modify web pages and can download model data or contact outside sites. See Filter-sources.txt and HaramBlur-AGPL.txt. The separate local media cover injects style rules in regular and private web pages only when selected. It does no image analysis and sends no images to an external service.
+
+NoMusic is an optional, per-profile download. Sift gets 3.1.1 from the developer's public source repository. In the local player mode its two audio processing stages run on your device. The separate Chrome extension has its own tab-capture permission. See Filter-sources.txt for the source revision, limitations and component licenses.
+
+The local YouTube controls watch for labeled ad placements and an available Skip button. The browser checks the separate HaGeZi domain file without sending browsing addresses to a list provider. Sift can ask Windows to open the installed iCloud Passwords app. The button does not send page information or read passwords.
+
+Attribution
+
+Search, copyright (c) 2026 Office Commun. This port adapts parts of the browser design, tab and Space behavior, web address handling, reading view and Shield rules. The original MIT license is included unchanged in LICENSE-Search.txt.
+https://github.com/driceroland/Search/tree/4ce88dd6c14af888270923c138a76e8d7b742287
+
+The Notices folder contains the licenses and notices for .NET, the Windows App SDK, WinUI, WebView2 SDK and Html Agility Pack. The Windows SDK targeting pack refers to https://aka.ms/WinSDKLicenseURL. The separately installed Microsoft Edge WebView2 Runtime is governed by its own terms.
+
+Optional extensions
+
+uBlock Origin is developed by Raymond Hill and contributors. Both releases are retrieved separately, with their own licenses and notices, from the developers' GitHub releases. The original extension packages are fetched only on request. Review each release and its permissions before installing. The built-in Sift rules work separately. An extension enabled on regular pages does not imply coverage in private tabs or text view.
+
+uBlock Origin 1.78.2, Manifest V2
+https://github.com/gorhill/uBlock/releases/tag/1.78.2
+https://github.com/gorhill/uBlock/tree/1.78.2
+
+uBlock Origin Lite 2026.1223.54, Manifest V3
+https://github.com/uBlockOrigin/uBOL-home/releases/tag/2026.1223.54
+https://github.com/gorhill/uBlock/tree/7603773c4f6b9fa08850618275adb841941ecbeb
+
+This build is intended for local evaluation. Third-party components keep their respective license terms. Before distributing a build to others, review the terms, particularly section 3 of WinAppSDK-License.txt, and the proposed product name in the intended markets. This private preview includes no legal certification or trademark clearance.

@@ -1,0 +1,16 @@
+bin/
+obj/
+work/
+outputs/
+artifacts/
+Sift-Diagnostics/
+*.user
+*.pdb
+*.msi
+*.wixpdb
+*.dpapi
+*.pfx
+*.key
+node_modules/
+*.zip
+.vs/

@@ -1,0 +1,47 @@
+#requires -Version 7.0
+[CmdletBinding()]
+param(
+    [string]$Destination = 'artifacts',
+    [string]$Wix,
+    [switch]$LiveChecks
+)
+$ErrorActionPreference = 'Stop'
+if (-not $IsWindows -or -not [Environment]::Is64BitProcess) {
+    throw 'Build on Windows with 64-bit PowerShell 7.'
+}
+$root = (Get-Item -LiteralPath $PSScriptRoot).Parent.FullName
+$out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
+if (Test-Path -LiteralPath $out) {
+    throw "Choose a new output folder to keep old builds and profiles separate. Existing path $out"
+}
+if ($Wix) { $Wix = (Resolve-Path -LiteralPath $Wix).Path }
+$null = New-Item -Path $out -ItemType Directory
+$runtime = Join-Path $out 'runtime'
+$target = Join-Path $out 'Sift-Portable-x64.zip'
+Push-Location -LiteralPath $root
+try {
+    dotnet restore Checks/Checks.csproj --locked-mode
+    if ($LASTEXITCODE) { throw 'Could not restore the test dependencies.' }
+    $options = @()
+    if ($LiveChecks) { $options = @('--network', '--extensions') }
+    dotnet run --project Checks/Checks.csproj -c Release --no-restore -- @options
+    if ($LASTEXITCODE) { throw 'Checks failed.' }
+    dotnet restore Sift/Sift.csproj --locked-mode -p:Platform=x64
+    if ($LASTEXITCODE) { throw 'Could not restore the app dependencies.' }
+    dotnet publish Sift/Sift.csproj -c Release -p:Platform=x64 -p:DebugSymbols=false -p:DebugType=None -r win-x64 --self-contained true -o $runtime --no-restore
+    if ($LASTEXITCODE) { throw 'Publishing failed.' }
+    foreach ($name in @('Sift.exe','Sift.dll','Sift.pri','App.xbf','Start-here.txt','Notices\LICENSE-Search.txt','Notices\Sift.txt','Notices\NoMusic-ISC.txt','Notices\HaGeZi-GPL.txt','Notices\HaramBlur-AGPL.txt','AddOns\HaramBlur\dist\content.js','AddOns\HaramBlur\src\content.js','Filters\multi-onlydomains.txt','WebView2Loader.dll')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $runtime $name) -PathType Leaf)) {
+            throw "Missing $name in the release."
+        }
+    }
+    [IO.Compression.ZipFile]::CreateFromDirectory($runtime,$target,[IO.Compression.CompressionLevel]::Optimal,$false)
+    Get-FileHash -LiteralPath $target -Algorithm SHA256
+    if ($Wix) {
+        & ./Packaging/MakeSetup.ps1 -Runtime $runtime -BuildDirectory (Join-Path $out 'msi') -Destination $out -Wix $Wix
+        Get-FileHash -LiteralPath (Join-Path $out 'Sift-Windows-x64.msi') -Algorithm SHA256
+    }
+}
+finally {
+    Pop-Location
+}

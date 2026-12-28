@@ -1,0 +1,17 @@
+HaramBlur 0.2.6 by alganzory
+https://github.com/alganzory/HaramBlur/tree/f47000ef21d2c067e0c0290e96c14968b56d459c
+
+This separate component is licensed under the GNU Affero General Public
+License v3. See LICENSE and README.MD. The unmodified content-script
+sources, Vite configuration, build manifest and lock file accompany
+dist/content.js. Build it in a separate working copy of this folder using
+
+    npm ci --ignore-scripts --no-audit --no-fund
+    node node_modules/vite/bin/vite.js build
+
+The rest of the extension is obtained by Sift on request from the upstream
+revision above. It is kept in a separate profile folder. Sift verifies the
+files listed in Core/HaramBlur.files.json before registration. No changes
+were made to the extension code. Sift's optional general media cover is
+independent of HaramBlur.
+

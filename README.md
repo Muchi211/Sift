@@ -1,2 +1,98 @@
-# Sift
-A lightweight Windows browser with private tabs, separate profiles and signed update checks.
+# Sift for Windows
+
+Sift 0.2.0 is an independent, private Windows preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. The supplied Windows source is in this ZIP.
+
+Read [Start-here.txt](Start-here.txt) for the controls, storage locations and current limitations. Treat the preview as experimental. WebView2 was detected on the build machine, but its page controller returned `0x8000FFFF` during isolated tests. The separate text reader did search the live web and open public pages. Full browsing, WebView2 site data isolation and extension execution need validation in a normal Windows desktop session.
+
+## The Windows interface
+
+The initial view contains a single field and vertical tabs. Use Ctrl+L for an address, Ctrl+S to fold the sidebar and Ctrl+, for settings. The icon inside the new-tab field opens search and text choices. The three-dot menu groups less frequent tools. Motion follows the light timings in Search's Design.swift, including 140 ms sidebar turns, 160 ms panel entries and a 3% press response. The Windows animation setting and Sift's Reduce animations preference can disable these effects. The browser reuses unchanged tab rows and blank fields, initializes full pages on demand and loads the block list on a worker thread.
+
+**Ctrl+Alt+B** opens HaramBlur. It uses the original project's 0.2.6 sources from [this revision](https://github.com/alganzory/HaramBlur/tree/f47000ef21d2c067e0c0290e96c14968b56d459c). The locally built content script is accompanied by its complete source and build instructions in [AddOns/HaramBlur](AddOns/HaramBlur/BUILD.txt). Sift checks the remaining runtime files on download before requesting registration in the regular profile. Chrome offscreen APIs and the settings popup might be unavailable. The optional Sift media cover affects common images and videos including private tabs. It is a CSS control with no automatic identification.
+
+## Update from 0.1.0
+
+Close Sift before starting the new MSI. It uses the existing upgrade code and a higher version. Open Sift from the Windows Start menu when setup finishes. The profile data is separate from the installation. On first use of each profile, the default search provider changes to Google. A later choice is preserved.
+
+**Check for updates** uses a regular tab only when Check GitHub is selected. The private release channel requires access to the Muchi211/Sift repository and a published stable release tagged vMAJOR.MINOR.PATCH with a matching Sift-Setup-MAJOR.MINOR.PATCH-x64.zip. The local ZIP option also works offline. The client verifies the signed version, file size and hash using the embedded public key. Only a newer verified package can be staged. Closing the confirmation panel cancels the launch. A portable folder is never overwritten.
+
+The distribution contains an update verification key. The Windows account's protected signing key stays outside the source archive. Use Packaging/SignUpdate.ps1 with the same local key and MSI for later releases, then include Sift-update.json and Sift-Windows-x64.msi at the ZIP root. The metadata signature is separate from Windows Authenticode. An independent fork needs a new key pair and a new initial installation. Test a finished setup ZIP with `dotnet run --project Checks -c Release -- --update <zip-path>`. The checks stage the MSI in a temporary directory and never run it.
+
+**Ctrl+Shift+P** opens the installed Apple iCloud Passwords app. Apple handles authentication and access. This is a manual handoff. The browser never requests Apple credentials or reads passwords from the app. [Apple's Windows guide](https://support.apple.com/guide/icloud-windows/icw2babf5e03/icloud) explains the supported autofill extensions.
+
+**Ctrl+Alt+F** opens NoMusic. Use **Get NoMusic** once per profile to download the upstream archive. Sift checks all 22 runtime files, including the original license, against the embedded SHA-256 index for [revision f1a346a8d](https://github.com/mohamedsadiqaguenaou/NoMusic/tree/f1a346a8d3f6d467c44598f031c2cb1d6d2a536f). No unsigned third-party extension mirror is used. Choose one of the following modes.
+
+- The local player control uses NoMusic’s FastEnhancer and RNNoise modules in a mono, 48 kHz Web Audio graph. It processes only a selected top-level audio or video element after the user clicks. It is available in private and regular tabs. It cannot process every player. Site security policy, cross-origin media, other audio processing or protected playback may prevent activation.
+- The original Manifest V3 extension can be registered separately with the regular WebView2 profile. Its original popup can be opened if the runtime supports the necessary extension APIs. Registration does not guarantee a working tab-capture permission. Removing this extension leaves the verified files for the local filter.
+
+The YouTube controls use first-party ad request paths, sponsored placement selectors, and the player's ad marker. The page script temporarily mutes detected ads and uses an enabled, visible Skip button. It does not seek past video segments or modify media streams. Unknown ad formats may play. Private tabs stay private. Use Ctrl+N for the regular profile’s uBlock Origin installation. The shield’s request count includes only Sift’s own network blocks.
+
+The source folder Filters contains an unmodified text copy of HaGeZi Multi Normal with its GPL license under Notices. Its hash is verified before reading it into a local lookup table. See [component provenance](Notices/Filter-sources.txt). The independent [NoMusic project](https://github.com/mohamedsadiqaguenaou/NoMusic) is ISC-licensed.
+
+## Build from source
+
+Use a recent x64 Windows installation with .NET SDK 10 and 64-bit PowerShell 7. The preview was built with SDK 10.0.403. Extract the source somewhere with a short, writable path. Run these commands in that directory. NuGet restores the locked packages on the first build.
+
+```powershell
+./Packaging/Build.ps1
+```
+
+The script runs the local checks, publishes the self-contained app to `artifacts/runtime` and writes a portable ZIP. It leaves any existing output folder untouched. Use `-Destination` with a fresh folder for another build. The app contains the .NET and WinUI components. Full browsing requires a current [Evergreen WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+For an MSI as well, use WiX Toolset 5.0.2. These commands install a build tool into a local tools directory and build the setup package. They do not run the installer.
+
+```powershell
+dotnet tool install wix --tool-path ./tools --version 5.0.2 --allow-roll-forward
+./Packaging/Build.ps1 -Destination ./artifacts-setup -Wix ./tools/wix.exe
+```
+
+The unsigned MSI targets the current Windows user. It installs under `%LOCALAPPDATA%\SiftBrowserApp`, adds a Start menu shortcut and leaves default browser settings alone. App data under `%LOCALAPPDATA%\SiftBrowser` is separate. Both portable and installed builds use the same local profile collection.
+
+## Test
+
+Run the checks without the optional network operations using the first command. The second command makes real HTTPS requests to DuckDuckGo Lite, example.com, IANA, W3C and the two official uBlock releases and the NoMusic and HaramBlur source archives. It verifies the downloads and tests rejection of altered packages. It does not install extensions.
+
+```powershell
+dotnet run --project Checks -c Release
+dotnet run --project Checks -c Release -- --network --extensions
+```
+
+Use `-LiveChecks` with the build script to run those checks as part of a build. Every run exercises 2,500 tab operations and 25 saved-session reloads. Network tests depend on the current public responses.
+
+For the deterministic YouTube tests, run `node Checks/Media.mjs`. To run the local audio tests too, supply the directory containing NoMusic's verified assets as its first argument. The tests use Node.js 22 or later, a simulated player, pinned worklet code and generated non-musical noise. They never open audio hardware, play a recording or fetch media. These checks are distinct from live YouTube playback.
+
+The optional Windows self-test below opens off-screen windows with synthetic profiles. It saves its own results, layouts and disposable profile files under `Sift-Diagnostics` beside the executable. Run it only on an extracted test copy. It uses the public examples, DuckDuckGo, IANA and W3C and does not sign in anywhere. The exit codes are 0 for success, 1 for failed assertions and 2 for unavailable WebView2 checks. Read the final count in the log as well.
+
+```powershell
+$test = Start-Process -FilePath ./artifacts/runtime/Sift.exe -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+$test.ExitCode
+Get-Content ./artifacts/runtime/Sift-Diagnostics/result.log -Tail 12
+```
+
+In the app, **Settings → Connection check** shows separate outcomes for the WebView2 Runtime, page rendering with JavaScript and HTTPS text retrieval. A successful text fetch only verifies the reader's connection.
+
+## Where to edit
+
+| Folder | Responsibilities |
+| --- | --- |
+| Sift | Window, address field, sidebar, tabs, split panes, profiles, settings, WebView2 and diagnostics |
+| Core | Session storage, URL handling, local blocking, text extraction, NoMusic player scripts and extension checks |
+| Filters | Separate, unmodified source list used by Sift’s built-in protection |
+| Checks | Repeatable model and network tests |
+| Packaging | Icon source, release build and per-user MSI generation |
+| Notices | Privacy note, components, licenses and acknowledgments |
+
+## Profiles and privacy
+
+Ctrl+Shift+M opens profiles. Each uses a stable identifier, its own WebView2 data directory, a separate session store and its own settings. Regular tabs use the profile's persistent site data. Private tabs share a separate InPrivate session within the same profile. A failed private controller is never retried as a regular controller. Text mode uses cookie-free HTTP requests and a static reader with no script execution. The app does not sync browsing data or use an analytics service.
+
+Profiles separate browser state for one Windows user. They offer no password lock or protection from someone who can access that user's files. Private browsing cannot prevent a website, search provider or network operator from observing requests. Bookmarks and files saved intentionally can remain on disk.
+
+## Extensions and licenses
+
+**Settings → uBlock Origin** requests a specific upstream build only after the user selects it. The application checks the byte count, SHA-256, archive paths, manifest, version, dashboard and license before asking the regular WebView2 profile to load the unmodified extension. The extension ID and enabled status come from WebView2. A regular-tab extension is separate from the built-in domain rules and does not cover the text reader. Do not assume it operates in private tabs. Removal unregisters the extension. Its extracted files can remain in the profile's Extensions directory. This preview does not update extension versions automatically.
+
+- [Classic uBlock Origin 1.78.2](https://github.com/gorhill/uBlock/releases/tag/1.78.2) uses Manifest V2. Current consumer Edge has [retired Manifest V2](https://learn.microsoft.com/microsoft-edge/extensions-chromium/developer-guide/manifest-v3). Runtime rejection is possible.
+- [uBlock Origin Lite 2026.1223.54](https://github.com/uBlockOrigin/uBOL-home/releases/tag/2026.1223.54) is the developers' separate Manifest V3 release. The user must select it explicitly. Sift never switches editions automatically.
+
+See [Sift's notices](Notices/Sift.txt) for the precise upstream revision, privacy details, extension source links and third-party terms. Search's [MIT license](LICENSE-Search.txt) is preserved. This build uses a distinct name and original icon, in line with [the upstream project's guidance](https://github.com/driceroland/Search#license). No extension archive, private profile or original Search branding is included. This is a personal preview with no legal certification, public launch or trademark clearance.

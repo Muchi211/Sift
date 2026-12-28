@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.2" />
+    <EmbeddedResource Include="Blocklist.txt" />
+    <EmbeddedResource Include="NoMusic.files.json" />
+    <EmbeddedResource Include="*.js" />
+    <EmbeddedResource Include="UpdateKey.txt" />
+    <EmbeddedResource Include="HaramBlur.files.json" />
+    <Content Include="../AddOns/HaramBlur/**/*" Exclude="../AddOns/HaramBlur/node_modules/**/*" Link="AddOns/HaramBlur/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../Filters/multi-onlydomains.txt" Link="Filters/multi-onlydomains.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,368 @@
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Text.Json;
+
+namespace Sift;
+
+internal sealed partial class BrowserWindow
+{
+    // This mode uses a dedicated disposable profile, with no control socket or remote API.
+    async Task SelfTest()
+    {
+        int ok = 0, bad = 0, unavailable = 0;
+        void Verify(string name, bool pass)
+        {
+            if (pass)
+                ok++;
+            else
+                bad++;
+            App.TraceCheck((pass ? "PASS " : "FAIL ") + name);
+        }
+        async Task Until(Func<bool> ready, int seconds = 22)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(seconds);
+            while (!ready() && DateTime.UtcNow < deadline)
+                await Task.Delay(100);
+        }
+        try
+        {
+            Verify("WinUI window attached", root.IsLoaded && root.ActualHeight > 0 && root.ActualWidth > 0);
+            App.TraceCheck($"Root {root.ActualWidth} x {root.ActualHeight}");
+            state.PrivateByDefault = true;
+            NewTab();
+            var testPrivate = Current;
+            Verify("Default minimalist light appearance", !Night && state.Theme == "Light");
+            Verify("New tabs can default to private", testPrivate.Private && testPrivate.Label == "Private tab");
+            Verify("Minimal private window", location.Visibility == Visibility.Collapsed && shield.Visibility == Visibility.Collapsed && refresh.Visibility == Visibility.Collapsed);
+            await Capture("private");
+            state.ReduceMotion = true;
+            ToggleLayout();
+            ToggleLayout();
+            Verify("Reduced motion toggles the sidebar without animation", !MotionEnabled);
+            state.ReduceMotion = false;
+            var originalInput = pages[Current.Id].Input;
+            var initialCell = cells.First().Hit;
+            Select(Here.Tabs[0]);
+            Select(testPrivate);
+            Verify("Blank input and tab rows reused", pages[testPrivate.Id].Input == originalInput && cells.First().Hit == initialCell);
+            var menu = BrowserMenu();
+            Verify("Browser menu groups tools and includes updates", menu.Items.OfType<MenuFlyoutSubItem>().Any(s => s.Text == "Extensions" && s.Items.Count == 3) && menu.Items.OfType<MenuFlyoutItem>().Any(i => i.Text == "Check for updates"));
+            NewTab("", false);
+            Verify("Regular sign-in tab allowed alongside private tab", !Current.Private && Here.Tabs.Contains(testPrivate));
+            CloseTab(Current);
+            CloseTab(testPrivate);
+            state.PrivateByDefault = false;
+            await Capture("new");
+            var initial = Current;
+            var web = pages[initial.Id];
+            ShowAddress();
+            await Task.Delay(230);
+            Verify("Address input visible", web.Input is { IsLoaded: true, ActualWidth: > 0 });
+            Go("example.com");
+            await Until(() => !web.Loading, 32);
+            if (web.Core != null)
+            {
+                Verify("WebView2 rendered HTTPS Example Domain", web.Failure == null && initial.Title.Contains("Example Domain") &&
+                    (await web.Core.ExecuteScriptAsync("document.querySelector('h1')?.textContent")).Contains("Example Domain"));
+                App.TraceCheck("Environment " + web.Core.Environment.BrowserVersionString);
+                await Capture("engine");
+                ToggleReader(initial);
+                await Until(() => web.Article != null, 5);
+                Verify("Reader from rendered document", web.Article != null);
+                if (web.Article != null)
+                    ToggleReader(initial);
+                await Navigate(web, "https://www.iana.org/help/example-domains");
+                await Until(() => !web.Loading);
+                Verify("IANA navigation", web.Failure == null && web.Core.CanGoBack && Navigation.Host(initial.Url) == "www.iana.org");
+                Travel(-1);
+                await Until(() => !web.Loading && Navigation.Host(initial.Url) == "example.com", 10);
+                Verify("Native back", web.Core.CanGoForward && Navigation.Host(initial.Url) == "example.com");
+                Travel(1);
+                await Until(() => !web.Loading && Navigation.Host(initial.Url) == "www.iana.org", 10);
+                Verify("Native forward", Navigation.Host(initial.Url) == "www.iana.org");
+                await Navigate(web, Navigation.Resolve("example domain", "DuckDuckGo")!);
+                await Until(() => !web.Loading);
+                Verify("Search engine page reached", web.Failure == null && Navigation.Host(initial.Url).Contains("duckduckgo.com") && web.Core.DocumentTitle.Length > 0);
+                var priv = Here.Add("https://example.org/", true);
+                Rebuild();
+                await Until(() => !pages[priv.Id].Loading);
+                Verify("InPrivate WebView2", pages[priv.Id].Core?.Profile.IsInPrivateModeEnabled == true);
+                CloseTab(priv);
+            }
+            else
+            {
+                unavailable++;
+                App.TraceCheck("UNAVAILABLE WebView2 render / history / private engine. " + web.Failure);
+                Verify("Failed engine exposes retry and text view", web.Failure != null && web.Surface.Child != null);
+                await Capture("problem");
+            }
+            await ReadNetwork(web, "https://example.com/", false);
+            Verify("Live text view of Example Domain", web.Article?.Items.Count > 0 && web.Article.Title == "Example Domain");
+            Verify("Google search selected", state.Engine == "Google");
+            state.Engine = "DuckDuckGo";
+            state.TextFirst = true;
+            NewTab("", true);
+            var searchTab = Current;
+            var textSearch = pages[Current.Id];
+            Go("example domain");
+            await Until(() => !textSearch.Loading, 32);
+            var target = textSearch.Article?.Items.FirstOrDefault(p => p.Link != null && Navigation.Host(p.Link) is "example.com" or "www.example.com")?.Link;
+            Verify("Text search in a private tab", textSearch.TextMode && textSearch.Core == null && target != null);
+            await Capture("search-results");
+            if (target is "https://www.example.com/" or "https://example.com/")
+            {
+                await Navigate(textSearch, target);
+                Verify("Open a result in text view", textSearch.Article?.Title == "Example Domain" && textSearch.Back.Count == 1);
+            }
+            CloseTab(searchTab);
+            state.TextFirst = false;
+            state.Engine = "Google";
+            ToggleBookmark();
+            Here.Pin(initial);
+            var other = Here.Add("", false, false);
+            AddPane(other);
+            var second = pages[other.Id];
+            await ReadNetwork(second, "https://www.iana.org/help/example-domains");
+            Verify("IANA in second pane", second.Article?.Items.Count > 2 && Here.Panes.Count == 2 && stage.ColumnDefinitions.Count == 3);
+            Verify("Both panes visible", web.Frame.Visibility == Visibility.Visible && second.Frame.Visibility == Visibility.Visible);
+            await Capture("split");
+            Here.Single();
+            Select(other);
+            await ReadNetwork(second, "https://www.w3.org/");
+            Verify("W3C loaded", second.Article?.Items.Count > 1);
+            Travel(-1);
+            await Until(() => !second.Loading);
+            Verify("Text history back", Navigation.Host(other.Url) == "www.iana.org" && second.Article != null);
+            Travel(1);
+            await Until(() => !second.Loading);
+            Verify("Text history forward", Navigation.Host(other.Url) == "www.w3.org" && second.Article != null);
+            var lazy = Here.Add("https://example.net/", false, false);
+            Verify("Background page lazy", !pages.ContainsKey(lazy.Id));
+            var secret = Here.Add("", true);
+            Rebuild();
+            secret.Url = "https://private-check.invalid/";
+            secret.Title = "Never on disk";
+            state.Record(secret);
+            Save();
+            Verify("Private tab omitted", !File.ReadAllText(Path.Combine(Profiles.DirectoryFor(profileId), "session.json")).Contains("Never on disk"));
+            CloseTab(secret);
+            Verify("Private tab omitted from undo", !closed.Contains(secret));
+            Select(other);
+            state.TopTabs = true;
+            Rebuild();
+            await Task.Delay(150);
+            Verify("Horizontal tab layout", strip.Visibility == Visibility.Visible && side.Visibility == Visibility.Collapsed && tabRow.Children.Count == Here.Tabs.Count);
+            await Capture("top");
+            ShowAddress(true);
+            await Capture("switch");
+            Dismiss();
+            state.TopTabs = false;
+            state.Folded = true;
+            Rebuild();
+            Verify("Collapsed sidebar", Folded && side.Width == 54);
+            state.Folded = false;
+            var s = new Space { Name = "Study", Tint = 1 };
+            s.Normalize();
+            state.Spaces.Add(s);
+            state.Move(other, Here, s);
+            SwitchSpace(s);
+            Verify("Switch Spaces", Current == other && pages[other.Id].Article != null && web.Frame.Visibility == Visibility.Collapsed);
+            foreach (string type in new[] { "Settings", "History", "Downloads", "Bookmarks", "Shortcuts" })
+            {
+                ShowPanel(type);
+                await Task.Delay(180);
+                Verify(type + " panel opens", overlay == type && sheet.Child != null && sheet.ActualHeight > 50);
+                if (type == "Settings")
+                    await Capture("settings");
+                Dismiss();
+            }
+            state.Theme = "Dark";
+            root.RequestedTheme = ElementTheme.Dark;
+            await Task.Delay(350);
+            Paint();
+            Verify("Dark palette", Night);
+            await Capture("night");
+            ShowExtensions();
+            await Capture("extensions");
+            Verify("Extension panel starts without installing anything", overlay == "Extensions" && installed == null && extensionView == null);
+            Dismiss();
+            ConnectionPanel();
+            await Capture("connection");
+            Dismiss();
+            bool[] connection = new bool[3];
+            await TestConnection((i, ok, message) => { connection[i] = ok; App.TraceCheck("Connection check " + i + " " + message); });
+            Verify("Connection check reports installed runtime", connection[0]);
+            Verify("Connection check reads live IANA text", connection[2]);
+            if (unavailable == 0)
+                Verify("Connection check verifies a rendered page", connection[1]);
+            else
+                Verify("A text success cannot produce a WebView2 success", !connection[1]);
+            state.MergeSpace(s, state.Spaces[0]);
+            Rebuild();
+            Verify("Merge keeps tabs", Here.Tabs.Contains(other));
+            Save();
+            var restored = store.Load();
+            Verify("Persisted tabs, bookmark and theme", restored.Theme == "Dark" && restored.All.Any(t => t.Pinned) && restored.Bookmarks.Count > 0);
+            Select(initial);
+            await Capture("reader");
+            var alt = Profiles.Save(null, "Second profile", 1);
+            Verify("Separate WebView data roots", Profiles.WebViewFor(profileId) != Profiles.WebViewFor(alt.Id));
+            BrowserWindow? alternate = null;
+            try
+            {
+                ShowProfiles();
+                await Capture("profiles");
+                Verify("Profile picker", overlay == "Profiles" && sheet.ActualWidth > 0);
+                ProfileEditor(alt);
+                await Capture("profile-edit");
+                Verify("Profile editor", overlay == "Profile editor" && sheet.Child != null);
+                Dismiss();
+                alternate = App.Current.OpenProfile(alt.Id);
+                await Until(() => alternate.ready, 5);
+                Verify("Second window is independent", alternate.ready && alternate.Current.IsBlank && alternate.state.History.Count == 0 && alternate.state.Bookmarks.Count == 0);
+                Verify("Switching reuses existing profile window", App.Current.OpenProfile(alt.Id) == alternate && App.Current.OpenProfile(profileId) == this);
+                alternate.root.RequestedTheme = ElementTheme.Light;
+                alternate.state.Theme = "Light";
+                alternate.state.Engine = "Bing";
+                var otherPage = alternate.pages[alternate.Current.Id];
+                if (unavailable == 0)
+                {
+                    await alternate.Navigate(otherPage, "https://example.com/");
+                    await Until(() => !otherPage.Loading, 25);
+                    var another = Here.Add("https://example.com/");
+                    Rebuild();
+                    await Until(() => !pages[another.Id].Loading, 25);
+                    var c = pages[another.Id].Core;
+                    if (c != null && otherPage.Core != null)
+                    {
+                        await c.ExecuteScriptAsync("localStorage.setItem('sift-test','first')");
+                        await otherPage.Core.ExecuteScriptAsync("localStorage.setItem('sift-test','second')");
+                        Verify("Same-site profile storage isolation",
+                            await c.ExecuteScriptAsync("localStorage.getItem('sift-test')") == "\"first\"" &&
+                            await otherPage.Core.ExecuteScriptAsync("localStorage.getItem('sift-test')") == "\"second\"");
+                    }
+                    else
+                        Verify("Second WebView initialized", false);
+                    CloseTab(another);
+                }
+                await alternate.ReadNetwork(otherPage, "https://www.iana.org/help/example-domains", false);
+                Verify("Separate live reader in second window", otherPage.Article != null && otherPage.Tab.Url != initial.Url);
+                alternate.ToggleBookmark();
+                alternate.Here.Name = "Alt tasks";
+                alternate.Save();
+                Verify("Themes independent", Night && !alternate.Night);
+                Verify("First profile unaffected", Here.Name != "Alt tasks" && state.Engine != "Bing" && state.Bookmarks.All(b => b.Url != otherPage.Tab.Url));
+                await alternate.Capture("second-profile");
+                alternate.Close();
+                alternate = null;
+                await Task.Delay(300);
+                alternate = App.Current.OpenProfile(alt.Id);
+                await Until(() => alternate.ready, 5);
+                Verify("Reopen second profile with its own session", alternate.Current.Url == otherPage.Tab.Url && alternate.state.Bookmarks.Count == 1 && alternate.Here.Name == "Alt tasks" && alternate.state.Engine == "Bing");
+                alternate.ShowProfiles();
+                await alternate.Capture("second-picker");
+                alternate.Dismiss();
+                Profiles.Save(alt.Id, "Alternate", 3);
+                App.Current.RefreshProfiles();
+                Verify("Renaming preserves active identity", alternate.Profile.Name == "Alternate" && alternate.Current.Url == otherPage.Tab.Url);
+            }
+            finally { alternate?.Close(); }
+            Profiles.Archive(alt.Id, true);
+            Profiles.Archive(alt.Id, false);
+            Verify("Restoring archived profile preserves bookmarks", Profiles.StoreFor(alt.Id).Load().Bookmarks.Count == 1);
+            DataPanel();
+            await Capture("data");
+            Verify("Clear data panel", overlay == "Data" && sheet.ActualHeight > 50);
+            Dismiss();
+            ClearActivity();
+            var cleared = store.Load();
+            Verify("Clear activity resets history and session", cleared.History.Count == 0 && !cleared.Restore && closed.Count == 0);
+            Verify("Clear activity retains pins and bookmarks", cleared.Bookmarks.Count > 0 && cleared.All.Any(t => t.Pinned));
+            Verify("Clear activity keeps alternate profile", Profiles.StoreFor(alt.Id).Load().History.Count > 0);
+            ShowUpdates();
+            await Capture("updates");
+            Verify("Updater waits for user request", overlay == "Updates" && checkingRelease == null && updateDownload == null && readyVersion == null && InstalledVersion == new Version(0, 2, 0));
+            Dismiss();
+            ShowNoMusic();
+            await Capture("nomusic");
+            Verify("NoMusic panel opens without acquiring any files", overlay == "NoMusic" && !NoMusic.Available(Profiles.DirectoryFor(profileId)));
+            Dismiss();
+            ShowHaramBlur();
+            await Capture("blur");
+            Verify("HaramBlur panel opens without installing", overlay == "HaramBlur" && blurAddon == null && !HaramBlur.Available(Profiles.DirectoryFor(profileId)));
+            Verify("No automatic media cover or extension registration", state.MediaMask == 0 && state.HaramBlurId.Length == 0 && state.NoMusicId.Length == 0 && MaskScript(2).Contains("const mode = 2;"));
+            Dismiss();
+            Verify("Extended shield uses the local data file", Shield.Size > 195000 && YouTubeScript.Contains("ad-showing"));
+            ShowNotices();
+            await Capture("notices");
+            Verify("Privacy notice and upstream license", overlay == "Notices" && File.Exists(Path.Combine(AppContext.BaseDirectory, "Notices", "Sift.txt")) &&
+                File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Notices", "LICENSE-Search.txt")).Contains("Copyright (c) 2026 Office Commun"));
+            Dismiss();
+            MeasureTabSwitches();
+        }
+        catch (Exception ex) { App.TraceCheck("FAIL " + ex); bad++; }
+        finally
+        {
+            App.TraceCheck($"END {ok} passed, {bad} failed, {unavailable} unavailable");
+            Environment.ExitCode = bad > 0 ? 1 : unavailable > 0 ? 2 : 0;
+            Close();
+        }
+    }
+    // Test-only, isolated profile. Measure synchronous UI and layout work, excluding network and presentation.
+    void MeasureTabSwitches()
+    {
+        var previous = Here;
+        var space = new Space { Name = "Tab timings" };
+        bool top = state.TopTabs, folded = state.Folded;
+        state.TopTabs = state.Folded = false;
+        state.Spaces.Add(space);
+        for (int i = 0; i < 16; i++)
+            space.Add("", true, false);
+        SwitchSpace(space);
+        foreach (var t in space.Tabs)
+        {
+            Select(t);
+            root.UpdateLayout();
+        }
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 32; i++)
+        {
+            Select(space.Tabs[i % 16]);
+            root.UpdateLayout();
+        }
+        timer.Stop();
+        App.TraceCheck($"TIMING 32 selections across 16 warm blank tabs {timer.Elapsed.TotalMilliseconds:F1} ms total, {timer.Elapsed.TotalMilliseconds / 32:F2} ms per switch");
+        state.TopTabs = top;
+        state.Folded = folded;
+        state.Spaces.Remove(space);
+        foreach (var tab in space.Tabs)
+        if (pages.Remove(tab.Id, out var page))
+        {
+            stage.Children.Remove(page.Frame);
+            page.Dispose();
+        }
+        SwitchSpace(previous);
+    }
+    async Task Capture(string name)
+    {
+        if (!App.Testing)
+            return;
+        try
+        {
+            await Task.Delay(325);
+            var target = new RenderTargetBitmap();
+            await target.RenderAsync(root);
+            var pixels = await target.GetPixelsAsync();
+            using var memory = new InMemoryRandomAccessStream();
+            var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, memory);
+            enc.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)target.PixelWidth, (uint)target.PixelHeight, 96, 96, pixels.ToArray());
+            await enc.FlushAsync();
+            memory.Seek(0);
+            using var file = File.Create(Path.Combine(App.Root, name + ".png"));
+            await memory.AsStreamForRead().CopyToAsync(file);
+        }
+        catch (Exception e) { App.TraceCheck("Layout capture unavailable " + e.Message); }
+    }
+}

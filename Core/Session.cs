@@ -1,0 +1,343 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Sift;
+
+public sealed class BrowserTab
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Url { get; set; } = "";
+    public string Title { get; set; } = "";
+    public bool Pinned
+    {
+        get; set;
+    }
+    public bool Muted
+    {
+        get; set;
+    }
+    public bool KeepAwake
+    {
+        get; set;
+    }
+    public double Zoom { get; set; } = 1;
+    [JsonIgnore]
+    public bool Private
+    {
+        get; set;
+    }
+    [JsonIgnore] public bool IsBlank => Url.Length == 0;
+    [JsonIgnore] public string Label => !string.IsNullOrWhiteSpace(Title) ? Title : IsBlank ? Private ? "Private tab" : "New tab" : Navigation.Authority(Url);
+}
+public sealed class Space
+{
+    public string Name { get; set; } = "Personal";
+    public int Tint
+    {
+        get; set;
+    }
+    public List<BrowserTab> Tabs { get; set; } = [];
+    public Guid Active
+    {
+        get; set;
+    }
+    public List<Guid> Panes { get; set; } = [];
+    public List<double> Widths { get; set; } = [];
+    [JsonIgnore] public BrowserTab Current => Tabs.First(t => t.Id == Active);
+    [JsonIgnore] public IEnumerable<BrowserTab> Visible => Panes.Count >= 2 ? Panes.Select(id => Tabs.First(t => t.Id == id)) : [Current];
+    public void Single()
+    {
+        Panes.Clear();
+        Widths.Clear();
+    }
+    public void Select(BrowserTab tab, bool replacePane = false)
+    {
+        if (!Tabs.Contains(tab))
+            return;
+        if (Panes.Count > 1 && !Panes.Contains(tab.Id))
+        {
+            if (replacePane && Panes.IndexOf(Active) is int i && i >= 0)
+                Panes[i] = tab.Id;
+            else
+                Single();
+        }
+        Active = tab.Id;
+    }
+    public void Remove(BrowserTab tab, bool privateReplacement = false)
+    {
+        int i = Tabs.IndexOf(tab);
+        if (i < 0)
+            return;
+        Tabs.RemoveAt(i);
+        if (Panes.Remove(tab.Id))
+            Widths.Clear();
+        if (Tabs.Count == 0)
+            Tabs.Add(new()
+            {
+                Private = privateReplacement
+            });
+        if (Active == tab.Id)
+            Active = Panes.Count == 0 ? Tabs[Math.Min(i, Tabs.Count - 1)].Id : Panes[0];
+        if (Panes.Count < 2)
+            Single();
+    }
+    public BrowserTab Add(string url = "", bool isPrivate = false, bool focus = true)
+    {
+        var t = new BrowserTab { Url = url, Private = isPrivate };
+        Tabs.Add(t);
+        if (focus || Tabs.Count == 1)
+            Select(t);
+        return t;
+    }
+    public bool Split(BrowserTab other)
+    {
+        if (!Tabs.Contains(other) || other.Id == Active || Panes.Contains(other.Id) || Panes.Count >= 4)
+            return false;
+        if (Panes.Count == 0)
+            Panes.Add(Active);
+        Panes.Add(other.Id);
+        Active = other.Id;
+        Widths.Clear();
+        return true;
+    }
+    public void Pin(BrowserTab tab)
+    {
+        if (tab.Private || !Tabs.Remove(tab))
+            return;
+        tab.Pinned = !tab.Pinned;
+        Tabs.Insert(Tabs.TakeWhile(t => t.Pinned).Count(), tab);
+    }
+    public void Reorder(BrowserTab tab, BrowserTab near)
+    {
+        if (tab == near || !Tabs.Contains(near) || tab.Pinned != near.Pinned)
+            return;
+        var dest = Tabs.IndexOf(near);
+        if (Tabs.Remove(tab))
+            Tabs.Insert(dest, tab);
+    }
+    public void Normalize()
+    {
+        Name = Navigation.Clean(Name, 36);
+        if (Name.Length == 0)
+            Name = "Personal";
+        Tint = Math.Clamp(Tint, 0, 5);
+        Tabs = (Tabs ?? []).Where(t => t != null && (t.Url == "" || Navigation.Web(t.Url))).OrderByDescending(t => t.Pinned).ToList();
+        if (Tabs.Count == 0)
+            Tabs.Add(new());
+        foreach (var t in Tabs)
+        {
+            t.Title = Navigation.Clean(t.Title);
+            t.Zoom = Math.Clamp(t.Zoom, 0.5, 3);
+        }
+        if (Tabs.All(t => t.Id != Active))
+            Active = Tabs[0].Id;
+        Panes = (Panes ?? []).Distinct().Where(id => Tabs.Any(t => t.Id == id)).Take(4).ToList();
+        if (Widths == null || Widths.Count != Panes.Count || Widths.Any(d => d <= 0 || d > 100000))
+            Widths = [];
+        if (Panes.Count < 2 || !Panes.Contains(Active))
+            Single();
+    }
+}
+public sealed record Link(string Title, string Url, DateTimeOffset When);
+public sealed class Session
+{
+    public List<Space> Spaces { get; set; } = [new()];
+    public int Index
+    {
+        get; set;
+    }
+    public string Theme { get; set; } = "System";
+    public int SearchPreferencesVersion
+    {
+        get; set;
+    }
+    public string Engine { get; set; } = "Google";
+    public string NoMusicId { get; set; } = "";
+    public string HaramBlurId { get; set; } = "";
+    public int MediaMask
+    {
+        get; set;
+    }
+    public bool ReduceMotion
+    {
+        get; set;
+    }
+    public bool YouTubeProtection { get; set; } = true;
+    public bool TopTabs
+    {
+        get; set;
+    }
+    public bool Folded
+    {
+        get; set;
+    }
+    public bool ShieldOn { get; set; } = true;
+    public bool Remember
+    {
+        get; set;
+    }
+    public bool Restore
+    {
+        get; set;
+    }
+    public bool ShowRecent
+    {
+        get; set;
+    }
+    public bool PrivateByDefault { get; set; } = true;
+    public bool TextFirst
+    {
+        get; set;
+    }
+    public bool StrictTracking { get; set; } = true;
+    public bool BlockPermissions { get; set; } = true;
+    public string ExtensionId { get; set; } = "";
+    public string ExtensionEdition { get; set; } = "";
+    public int SleepMinutes { get; set; } = 30;
+    public List<string> Exceptions { get; set; } = [];
+    public List<Link> Bookmarks { get; set; } = [];
+    public List<Link> History { get; set; } = [];
+    public int WindowWidth { get; set; } = 1230;
+    public int WindowHeight { get; set; } = 825;
+    public double SideWidth { get; set; } = 216;
+    [JsonIgnore] public Space Here => Spaces[Index];
+    [JsonIgnore] public IEnumerable<BrowserTab> All => Spaces.SelectMany(s => s.Tabs);
+    public void Normalize()
+    {
+        Spaces = (Spaces ?? []).Where(s => s != null).ToList();
+        if (Spaces.Count == 0)
+            Spaces.Add(new());
+        Index = Math.Clamp(Index, 0, Spaces.Count - 1);
+        HashSet<Guid> ids = [];
+        foreach (var s in Spaces)
+        {
+            s.Normalize();
+            foreach (var t in s.Tabs)
+                if (t.Id == Guid.Empty || !ids.Add(t.Id))
+                {
+                    t.Id = Guid.NewGuid();
+                    ids.Add(t.Id);
+                }
+            s.Normalize();
+        }
+        // Apply the requested Google preference once, then respect future edits.
+        if (SearchPreferencesVersion < 2 && Theme == "System")
+            Theme = "Light";
+        if (MediaMask is < 0 or > 2)
+            MediaMask = 0;
+        if (SearchPreferencesVersion < 2 || Engine == null || !Navigation.Engines.ContainsKey(Engine))
+            Engine = "Google";
+        SearchPreferencesVersion = Math.Max(SearchPreferencesVersion, 2);
+        if (PrivateByDefault)
+            Restore = false;
+        if (Theme is not ("Light" or "Dark" or "System"))
+            Theme = "System";
+        if (SleepMinutes is not (0 or 1 or 5 or 15 or 30 or 60))
+            SleepMinutes = 30;
+        Exceptions = (Exceptions ?? []).Where(h => !string.IsNullOrEmpty(h)).Distinct().ToList();
+        Bookmarks = (Bookmarks ?? []).Where(Valid).ToList();
+        History = (History ?? []).Where(Valid).Take(1500).ToList();
+        WindowWidth = Math.Clamp(WindowWidth, 700, 7680);
+        WindowHeight = Math.Clamp(WindowHeight, 480, 4320);
+        SideWidth = Math.Clamp(SideWidth, 170, 360);
+    }
+    private static bool Valid(Link l) => l != null && l.Title != null && Navigation.Web(l.Url);
+    public void Record(BrowserTab t)
+    {
+        if (!Remember || t.Private || !Navigation.Web(t.Url))
+            return;
+        History.RemoveAll(l => l.Url == t.Url);
+        History.Insert(0, new(Navigation.Clean(t.Label), t.Url, DateTimeOffset.Now));
+        if (History.Count > 1500)
+            History.RemoveRange(1500, History.Count - 1500);
+    }
+    public void ToggleBookmark(BrowserTab t)
+    {
+        if (!Navigation.Web(t.Url))
+            return;
+        if (Bookmarks.RemoveAll(b => b.Url == t.Url) == 0)
+            Bookmarks.Insert(0, new(Navigation.Clean(t.Label), t.Url, DateTimeOffset.Now));
+    }
+    public bool Protect(string host) => ShieldOn && host.Length > 0 && !Exceptions.Contains(host);
+    public void PrepareBlankTabs()
+    {
+        if (!PrivateByDefault)
+            return;
+        foreach (var t in All.Where(t => t.IsBlank && !t.Pinned))
+            t.Private = true;
+    }
+    public void ClearActivity()
+    {
+        History.Clear();
+        Restore = false;
+    }
+    public void Move(BrowserTab t, Space source, Space destination)
+    {
+        if (source == destination || !source.Tabs.Contains(t) || !Spaces.Contains(destination))
+            return;
+        source.Remove(t, PrivateByDefault);
+        destination.Tabs.Insert(t.Pinned ? destination.Tabs.TakeWhile(x => x.Pinned).Count() : destination.Tabs.Count, t);
+        destination.Select(t);
+    }
+    public void MergeSpace(Space source, Space destination)
+    {
+        if (source == destination || !Spaces.Contains(destination) || !Spaces.Contains(source))
+            return;
+        destination.Tabs.AddRange(source.Tabs);
+        destination.Tabs = destination.Tabs.OrderByDescending(t => t.Pinned).ToList();
+        Spaces.Remove(source);
+        Index = Spaces.IndexOf(destination);
+    }
+    public byte[] Snapshot()
+    {
+        var safe = (Session)MemberwiseClone();
+        safe.Spaces = [];
+        foreach (var s in Spaces)
+        {
+            var tabs = s.Tabs.Where(t => !t.Private && (Restore && !PrivateByDefault || t.Pinned)).ToList();
+            var paneIds = s.Panes.Where(id => tabs.Any(t => t.Id == id)).ToList();
+            var a = tabs.Exists(t => t.Id == s.Active) ? s.Active : paneIds.FirstOrDefault();
+            safe.Spaces.Add(new Space { Name = s.Name, Tint = s.Tint, Tabs = tabs, Active = a, Panes = paneIds, Widths = s.Widths });
+        }
+        return JsonSerializer.SerializeToUtf8Bytes(safe);
+    }
+}
+public sealed class SessionStore(string root)
+{
+    readonly string file = Path.Combine(root, "session.json");
+    public bool Recovered
+    {
+        get; private set;
+    }
+    public Session Load()
+    {
+        foreach (var f in new[] { file, file + ".bak" })
+        {
+            if (!File.Exists(f))
+                continue;
+            try
+            {
+                var s = JsonSerializer.Deserialize<Session>(File.ReadAllBytes(f)) ?? throw new JsonException();
+                s.Normalize();
+                return s;
+            }
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or ArgumentException) { Recovered = true; }
+        }
+        Session blank = new();
+        blank.Normalize();
+        return blank;
+    }
+    public void Save(Session state, bool clearBackup = false)
+    {
+        Directory.CreateDirectory(root);
+        string tmp = file + ".new";
+        File.WriteAllBytes(tmp, state.Snapshot());
+        if (File.Exists(file) && !Recovered && !clearBackup)
+            File.Replace(tmp, file, file + ".bak");
+        else
+            File.Move(tmp, file, true);
+        if (clearBackup || Recovered)
+            File.Copy(file, file + ".bak", true);
+        Recovered = false;
+    }
+}
