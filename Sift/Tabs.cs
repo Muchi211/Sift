@@ -52,7 +52,7 @@ internal sealed partial class BrowserWindow
         if (target == null || target.Selected) return false;
         RefreshCell(lastActive);
         RefreshCell(target);
-        ScrollToCurrent(warm: true);
+        ScrollToCurrent();
         return true;
     }
     void RenderTabs()
@@ -199,7 +199,7 @@ internal sealed partial class BrowserWindow
         return tools;
     }
     bool scrollQueued;
-    void ScrollToCurrent(bool warm = false)
+    void ScrollToCurrent()
     {
         if (full || Here.Active == scrolledTo || tabFocus is not { } el)
             return;
@@ -210,7 +210,7 @@ internal sealed partial class BrowserWindow
             if (el == tabFocus) QueueTabScroll();
         }
         if (!el.IsLoaded) el.Loaded += AfterLoad;
-        else if (!warm || !RevealCurrentTab()) QueueTabScroll();
+        else QueueTabScroll();
     }
     void QueueTabScroll()
     {
@@ -221,28 +221,29 @@ internal sealed partial class BrowserWindow
             RevealCurrentTab();
         });
     }
-    // Work in the scroll content's coordinates. A warm switch changes only
-    // the offset needed to reveal the row, without queuing native animations.
-    // Share one post-layout check for new rows and rapid off-screen switches.
-    bool RevealCurrentTab()
+    // At most one scroll for the last selected tab in an input burst. Keep
+    // viewport measurements out of the selection/layout pass and leave some
+    // room in the direction of travel so a held shortcut scrolls less often.
+    void RevealCurrentTab()
     {
-        if (quitting || full || tabFocus is not { IsLoaded: true } target) return true;
+        if (quitting || full || tabFocus is not { IsLoaded: true } target) return;
         bool top = state.TopTabs;
         var viewport = top ? acrossScroll : tabsScroll;
-        double size = top ? viewport.ViewportWidth : viewport.ViewportHeight;
-        if (size <= 0) return false;
         double limit = top ? viewport.ScrollableWidth : viewport.ScrollableHeight;
-        if (limit <= .5) return true;
+        if (limit <= .5) return;
+        double size = top ? viewport.ViewportWidth : viewport.ViewportHeight;
+        if (size <= 0) return;
         var pos = target.TransformToVisual(top ? tabRow : tabColumn).TransformPoint(default);
         double start = top ? pos.X : pos.Y;
-        double end = start + (top ? target.ActualWidth : target.ActualHeight);
+        double length = top ? target.ActualWidth : target.ActualHeight;
+        double end = start + length;
         double offset = top ? viewport.HorizontalOffset : viewport.VerticalOffset;
-        if (start >= offset - .5 && end <= offset + size + .5) return true;
-        double next = Math.Clamp(start < offset ? start : Math.Min(start, end - size), 0, limit);
-        if (Math.Abs(next - offset) <= .5) return true;
+        if (start >= offset - .5 && end <= offset + size + .5) return;
+        double room = Math.Clamp((size - length) * .25, 0, 4 * length);
+        double next = Math.Clamp(start < offset ? start - room : Math.Min(start, end - size + room), 0, limit);
+        if (Math.Abs(next - offset) <= .5) return;
         if (top) viewport.ChangeView(next, null, null, true);
         else viewport.ChangeView(null, next, null, true);
-        return false;
     }
     Border TabRow(BrowserTab t, bool small, bool top)
     {
@@ -274,7 +275,7 @@ internal sealed partial class BrowserWindow
         {
             if (active && AnimateSelection(lastActive, cell))
                 cell.Host.BackgroundTransition = cell.SelectionFade ??= new BrushTransition { Duration = TimeSpan.FromMilliseconds(60) };
-            else cell.Host.BackgroundTransition = null;
+            else if (cell.SelectionFade != null) cell.Host.BackgroundTransition = null;
             cell.Marker.Opacity = active ? 1 : 0;
         }
         cell.Host.Background = active ? SelectedFill : t.Pinned ? Tile : Clear;

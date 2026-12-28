@@ -465,6 +465,28 @@ internal sealed partial class BrowserWindow
         }
         Array.Sort(samples);
         App.TraceCheck($"TIMING {switches} selections across {count} warm blank tabs {samples.Sum():F1} ms total, {samples.Average():F2} ms per switch, median {samples[switches/2]:F2} ms, p95 {samples[(int)Math.Ceiling(switches * .95) - 1]:F2} ms, {bytes / switches} bytes/switch");
+        if (paced)
+        {
+            // Verify the final selection after the measured operations, so a
+            // skipped or delayed scroll cannot improve timings by losing the row.
+            async Task CheckPosition(BrowserTab expected)
+            {
+                for (int i = 0; i < 24; i++)
+                {
+                    await Task.Delay(16);
+                    if (scrollQueued || Current != expected || tabFocus is not { IsLoaded: true } row) continue;
+                    var y = row.TransformToVisual(tabsScroll).TransformPoint(default).Y;
+                    if (y >= -1 && y + row.ActualHeight <= tabsScroll.ViewportHeight + 1) return;
+                }
+                throw new InvalidOperationException("Active tab was not scrolled into view");
+            }
+            await CheckPosition(space.Tabs[(switches - 1) % count]);
+            Select(space.Tabs[0]);
+            Select(space.Tabs[count - 1]);
+            Select(space.Tabs[0]);
+            await CheckPosition(space.Tabs[0]);
+            App.TraceCheck("Visible selection after forward scrolling and rapid reversal");
+        }
         state.TopTabs = top;
         state.Folded = folded;
         state.Spaces.Remove(space);
