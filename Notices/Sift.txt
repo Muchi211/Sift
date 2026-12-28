@@ -1,4 +1,4 @@
-Sift for Windows 0.6.1
+Sift for Windows 0.6.2
 Public preview • December 2026
 
 Sift is an independent Windows adaptation of Search by Office Commun. The name and icon in this preview are separate from the original app. Office Commun, Microsoft and the uBlock Origin contributors have not endorsed this preview.
@@ -36,7 +36,7 @@ Additional controls
 
 HaramBlur is optional and registered only for regular tabs on request. The extension can read and modify web pages and can download model data or contact outside sites. See Filter-sources.txt and HaramBlur-AGPL.txt. Sift can apply its own blur or a solid cover to the elements marked by HaramBlur. Separately, the all-media control applies visual rules on regular and private web pages. Its Block mode also stops new HTTP and HTTPS image and media requests, including audio. Neither control analyzes images or sends them to a service. Some players can use other kinds of requests.
 
-NoMusic is an optional, per-profile download. Sift gets 3.1.1 from the developer's public source repository. In the local player mode its two audio processing stages run on your device. The separate Chrome extension has its own tab-capture permission. See Filter-sources.txt for the source revision, limitations and component licenses.
+NoMusic is an optional, per-profile download. Sift gets 3.1.1 from the developer's public source repository. After setup, Sift automatically applies both local audio stages to supported web players, including private tabs. Use Ctrl+Alt+F to select the model or turn it off. This setting is saved per profile. The separate Chrome extension has its own tab-capture permission. See Filter-sources.txt for the source revision, limitations and component licenses.
 
 The local YouTube controls watch for labeled ad placements and an available Skip button. The browser checks the separate HaGeZi domain file without sending browsing addresses to a list provider. Sift can ask Windows to open the installed iCloud Passwords app. The button does not send page information or read passwords.
 

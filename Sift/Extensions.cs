@@ -204,21 +204,12 @@ internal sealed partial class BrowserWindow
     }
     void ShowExtensions()
     {
-        var panel = GridOf(null, [Auto, Star()]);
-        var title = GridOf([Auto, Star(), Auto]);
-        title.Padding = new(13, 14, 13, 8);
-        title.ColumnSpacing = 6;
-        title.Add(Tool("\uE72B", "Extensions", ShowAddons));
-        title.Add(Text("uBlock Origin", 20, Ink, true), 1);
-        var close = title.Add(Tool("\uE711", "Close", () => Dismiss()), 2);
-        panel.Add(title);
-        var body = Stack(10);
-        body.Margin = new(20, 6, 20, 22);
-        panel.Add(Scroller(body), 0, 1);
-        body.Children.Add(Prose(Current.Private ? "This tab is private. uBlock runs in regular tabs only." :
-            "For regular web pages in " + Profile.Name + ".", 13));
+        var (panel, body, close) = AddonPanel("uBlock Origin");
+        body.Children.Add(Prose(Current.Private ? "uBlock runs in regular tabs only. This tab is private." :
+            "Regular tabs  ·  " + Profile.Name, 12.5));
         if (Current.Private)
             body.Children.Add(LabelButton("Open a new regular tab", () => NewTab("", false)));
+        if (extensionMessage.Length > 0) body.Children.Add(Prose(extensionMessage, 13, Warning));
         if (workingOnExtension)
         {
             body.Children.Add(new ProgressBar { IsIndeterminate = true, Height = 2 });
@@ -227,10 +218,12 @@ internal sealed partial class BrowserWindow
         else if (installed != null)
         {
             bool active = installed.IsEnabled;
-            body.Children.Add(Prose(installed.Name + (active ? "  ·  Enabled in WebView2" : "  ·  Disabled"), 14, active ? Good : Muted));
+            body.Children.Add(AddonHeading(Navigation.Clean(installed.Name, 70), active ? "Enabled" : "Disabled", active ? Good : Muted));
+            if (state.ExtensionEdition.Length > 0)
+                body.Children.Add(Prose(state.ExtensionEdition + "  ·  WebView2", 12));
             if (active)
                 body.Children.Add(LabelButton("Extension settings", () => ManageExtension("dashboard"), true));
-            body.Children.Add(LabelButton(active ? "Disable" : "Enable", () => ManageExtension(active ? "disable" : "enable")));
+            var toggle = LabelButton(active ? "Disable" : "Enable", () => ManageExtension(active ? "disable" : "enable"), !active);
             var remove = LabelButton("Remove from this profile…", () => { });
             remove.Click += (_, _) =>
             {
@@ -238,31 +231,43 @@ internal sealed partial class BrowserWindow
                 menu.Option("Remove extension", () => ManageExtension("remove"));
                 OpenMenu(menu, remove, "Confirm");
             };
-            body.Children.Add(remove);
+            body.Children.Add(AddonActions(toggle, remove));
         }
         else
         {
             if (!string.IsNullOrEmpty(state.ExtensionId))
             {
-                body.Children.Add(Prose(state.ExtensionEdition + " was selected. Its current state has not been confirmed.", 13));
+                body.Children.Add(Prose(state.ExtensionEdition + "  ·  Status unconfirmed", 13, Warning));
                 body.Children.Add(LabelButton("Open settings", () => ManageExtension("dashboard"), true));
             }
-            body.Children.Add(Prose("Install from the developer’s GitHub release. This grants access to pages you visit and lets the extension inspect and block requests.", 13));
+            body.Children.Add(AddonHeading("Choose an edition"));
+            body.Children.Add(Prose("Both editions come from the developer’s GitHub releases. Installing grants access to pages you visit and lets uBlock inspect and block requests.", 13));
+            var choices = Stack(5);
             foreach (var release in Editions)
             {
-                body.Children.Add(Text(release.Name + "  ·  " + release.Version, 13, Ink, true));
-                body.Children.Add(Prose(release.Manifest == 2 ? "Classic requires Manifest V2. Your runtime may reject it." : "Manifest V3 with declarative network rules and fewer advanced features.", 12));
-                body.Children.Add(LabelButton("Install " + release.Name, () => ManageExtension("install", release)));
+                bool lite = release.Manifest == 3;
+                if (!lite) choices.Children.Add(Rule());
+                var row = GridOf([Star(), Auto]);
+                row.ColumnSpacing = 8;
+                var labels = row.Add(Stack(2));
+                labels.Children.Add(Text(release.Name, 14, Ink, true));
+                labels.Children.Add(Prose($"Manifest V{release.Manifest}  ·  {release.Version}", 12));
+                var install = row.Add(LabelButton("Install", () => ManageExtension("install", release), lite), 1);
+                Name(install, "Install " + release.Name);
+                choices.Children.Add(row);
+                choices.Children.Add(Prose(lite ? "Rule-based filtering with fewer advanced controls." :
+                    "Classic uses Manifest V2. WebView2 may reject it.", 12, lite ? Muted : Warning));
             }
-            body.Children.Add(Prose("Sift verifies each download. Extension versions are pinned to this release.", 12));
+            body.Children.Add(new Border { Background = Tile, CornerRadius = new(11), Padding = new(13), Child = choices });
+            body.Children.Add(Prose("Sift verifies each download against the version shown.", 12));
         }
-        if (extensionMessage.Length > 0)
-            body.Children.Add(Prose(extensionMessage, 13, Warning));
         body.Children.Add(Rule());
-        body.Children.Add(Text("Sift protection", 14, Ink, true));
-        body.Children.Add(Prose(state.ShieldOn ? $"On  ·  {Shield.Size:N0} domain rules and ad slots." : "Off  ·  Change in Settings.", 13));
-        body.Children.Add(Prose("Pausing Sift on a site only affects its built-in rules. uBlock has its own settings.", 12));
-        body.Children.Add(Prose("Independent integration. uBlock Origin is by Raymond Hill and contributors. Sift does not send your history to its developer.", 12));
+        body.Children.Add(AddonHeading("Sift protection", state.ShieldOn ? "On" : "Off", state.ShieldOn ? Good : Muted));
+        body.Children.Add(Prose(state.ShieldOn
+            ? $"Sift uses {Shield.Size:N0} domain rules and hides ad slots. Pausing Sift on a site leaves uBlock unchanged."
+            : "Turn on Sift’s built-in blocker in Settings. uBlock has separate controls.", 12.5));
+        body.Children.Add(AddonDisclosure("About uBlock Origin", Prose(
+            "An independent project by Raymond Hill and contributors. Sift doesn’t send your browsing history to the developer. The available versions are pinned to this Sift release.", 12.5)));
         Pop("Extensions", panel, close);
         CheckExistingAddons();
     }

@@ -22,7 +22,7 @@ function events() {
   return {
     addEventListener(name, fn) { if (!hooks.has(name)) hooks.set(name,new Set()); hooks.get(name).add(fn); },
     removeEventListener(name, fn) { hooks.get(name)?.delete(fn); },
-    emit(name) { for (const fn of hooks.get(name)??[]) fn(); },
+    emit(name, event={}) { for (const fn of hooks.get(name)??[]) fn(event); },
     active() { return [...hooks.values()].reduce((count, callbacks) => count+callbacks.size, 0); }
   };
 }
@@ -163,94 +163,255 @@ if (!packagePath) {
   console.log('Provide a local copy of the pinned NoMusic directory for the audio tests.');
   process.exit(0);
 }
-const classes = {};
-const notifications = [];
-const env = vm.createContext({
-  sampleRate: 48000, WebAssembly, console,
-  AudioWorkletProcessor: class {constructor(){this.port = {postMessage(m) {notifications.push(m.type);}};}},
-  registerProcessor(name, processor){ classes[name] = processor; }
-});
-vm.runInContext(script('Enhance.js'), env);
 const post = upstream('rnnoise-worklet.js').toString();
-vm.runInContext(post,env);
-const denoiser = upstream('assets/rnnoise.wasm');
-for (const name of ['s','t']) {
-  const model = upstream('assets/fastenhancer_'+name+'.wasm');
-  const fe = new classes['sift-enhance']({processorOptions:{wasmBytes:model}});
-  const rn = new classes['rnnoise-processor']({processorOptions:{wasmBytes:denoiser}});
-  assert.ok(rn.ready && fe.hop === 512);
+const noise = upstream('assets/rnnoise.wasm').toString('base64');
+const scripts = ['s','t'].map(id => {
+  const model = upstream('assets/fastenhancer_'+id+'.wasm').toString('base64');
+  const json = JSON.stringify({ model, noise, post, pre: script('Enhance.js'), lite: id === 't' });
+  return new vm.Script(script('Player.js').replace('__NO_MUSIC_INPUTS__', () => json));
+});
+
+function fixture() {
+  const media = () => ({localName:'video', currentSrc:'blob:https://www.youtube.com/123',
+    readyState:3, paused:false, isConnected:true, parentNode:{}});
+  const player = media(), players = [player], blobs = new Map(), sources = new Map();
+  const options = { state:'running', rate:48000 }, observers = new Set(), processors = [];
+  const document = {...events(), baseURI:'https://www.youtube.com/watch', querySelectorAll:() => players};
+  const frame = {...events(), document, location:{origin:'https://www.youtube.com'},
+    isSecureContext:true, WebAssembly, Blob, atob, clearTimeout, setTimeout, queueMicrotask, Symbol};
+  const output = {};
+  let ctx, moduleCount = 0;
+  frame.window = frame;
+  frame.URL = class extends URL {
+    static createObjectURL(blob) { const url = 'blob:https://www.youtube.com/worklet'; blobs.set(url,blob); return url; }
+    static revokeObjectURL(url) { blobs.delete(url); }
+  };
+  frame.MutationObserver = class {
+    constructor(callback) {this.callback=callback;}
+    observe() {observers.add(this);}
+    disconnect() {observers.delete(this);}
+  };
+  class Node {
+    connect(to) { assert.ok(!this.to); this.to=to; return to; }
+    disconnect() { this.to=null; }
+  }
+  const classes = {};
+  let port;
+  const worklet = vm.createContext({
+    sampleRate:48000, console, WebAssembly,
+    AudioWorkletProcessor: class { constructor(){ this.port=port; } },
+    registerProcessor(name, processor) { assert.ok(!classes[name]); classes[name]=processor; }
+  });
+  frame.AudioContext = class {
+    constructor({sampleRate}) {
+      assert.equal(sampleRate,48000);
+      assert.ok(!ctx || ctx.state==='closed');
+      Object.assign(this,events());
+      ctx=this;
+      this.sampleRate=options.rate;
+      this.state=options.state;
+      this.destination=output;
+      this.audioWorklet = {async addModule(url) {
+        const source = await blobs.get(url).text();
+        if (options.moduleError) throw options.moduleError;
+        assert.doesNotMatch(source,/new WebAssembly\.Module\(/);
+        moduleCount++;
+        vm.runInContext(source,worklet);
+      }};
+    }
+    async close() { this.state='closed'; }
+    async resume() {
+      if (!options.allowResume) throw new Error('Needs a gesture');
+      this.state='running';
+      this.emit('statechange');
+    }
+    createMediaElementSource(m) {
+      assert.equal(this.state,'running');
+      if (options.siteOwned) throw new DOMException('Already connected','InvalidStateError');
+      assert.ok(!sources.has(m));
+      const node = new Node();
+      sources.set(m,node);
+      return node;
+    }
+  };
+  frame.AudioWorkletNode = class extends Node {
+    constructor(context,id,params) {
+      super();
+      assert.equal(ctx,context);
+      assert.ok(params.processorOptions.wasmBytes instanceof WebAssembly.Module);
+      this.port={postMessage:data=>this.processor.port.onmessage({data})};
+      port={postMessage:data=>queueMicrotask(()=> {
+        if (!options.holdReady || data.type !== 'PROCESSOR_READY') this.port.onmessage?.({data});
+      })};
+      this.processor=new classes[id](params);
+      processors.push(this.processor);
+    }
+  };
+  const context=vm.createContext(frame);
+  const state=()=>vm.runInContext("window[Symbol.for('sift.NoMusic.v2')]",context);
+  const inject=(lite=false)=>scripts[Number(lite)].runInContext(context);
+  const emit=(name,target=player)=>document.emit(name,{type:name,target});
+  const stop=()=>{
+    assert.equal(state().stop(),'off');
+    assert.equal(state().status,'off');
+    assert.equal(document.active()+frame.active()+(ctx?.active()??0)+observers.size,0);
+    for (const source of sources.values()) assert.equal(source.to,output);
+  };
+  const wait=async status=>{
+    const limit=performance.now()+3000;
+    while (performance.now()<limit && state().status!==status)
+      await new Promise(resolve=>setTimeout(resolve,5));
+    assert.equal(state().status,status);
+    assert.equal(blobs.size,0);
+  };
+  return {frame,options,player,players,media,inject,state,wait,stop,emit,output,sources,
+    observers,processors,context,get ctx(){return ctx;},get moduleCount(){return moduleCount;}};
+}
+
+async function exercise(f, id) {
+  const route=f.sources.get(f.player);
+  const fe=route.to.processor, rn=route.to.to.processor;
+  assert.ok(rn.ready && fe.hop===512 && route.to.to.to===f.output);
   const input=new Float32Array(128), mid=new Float32Array(128), out=new Float32Array(128);
-  let a=0, b=0, seed=991, peak=0;
+  let a=0,b=0,seed=991,peak=0;
   const before=performance.now();
-  for (let frame=0;frame<1125;frame++){
+  for (let frame=0;frame<1125;frame++) {
     for(let i=0;i<128;i++){
       seed=(Math.imul(seed,1664525)+1013904223)>>>0;
       input[i]=frame<50?0:(seed/4294967296-0.5)*0.24;
     }
     assert.ok(fe.process([[input]],[[mid]]));
+    if (frame===51) {
+      await Promise.resolve();
+      assert.equal(fe.epoch,0);
+      assert.notEqual(rn.epoch,0);
+      assert.equal(f.state().status,'waiting');
+    }
     assert.ok(rn.process([[mid]],[[out]]));
-    for (let i=0;i<128;i++) {
-      assert.ok(Number.isFinite(out[i])&&Number.isFinite(mid[i]));
-      if (frame<50) assert.ok(Math.abs(out[i])<0.001);
+    for(let i=0;i<128;i++) {
+      assert.ok(Number.isFinite(mid[i])&&Number.isFinite(out[i]));
+      if(frame<50) assert.ok(Math.abs(out[i])<0.001);
       peak=Math.max(peak,Math.abs(mid[i]));
       a+=input[i]**2; b+=out[i]**2;
     }
+    if(frame===49){ await Promise.resolve();assert.equal(f.state().status,'waiting'); }
   }
   assert.ok(peak>0 && a>0 && b<a*0.50);
-  assert.ok(notifications.includes('FLOWING'));
-  fe.port.onmessage({data:{type:'STOP'}});
-  assert.equal(fe.process([[input]],[[mid]]),false);
-  console.log('PASS real FastEnhancer '+name+' and RNNoise, 144000 samples, finite output, synthetic noise reduced, '+Math.round(performance.now()-before)+' ms');
+  await Promise.resolve();
+  assert.equal(f.state().status,'on');
+  console.log('PASS actual injected FastEnhancer '+id+' and RNNoise, 144000 samples, both flowing, finite output, synthetic noise reduced, '+Math.round(performance.now()-before)+' ms');
 }
-const assets = {model:upstream('assets/fastenhancer_t.wasm').toString('base64'),noise:denoiser.toString('base64'),post,pre:script('Enhance.js')};
-const run = script('Player.js').replace('__NO_MUSIC_INPUTS__',JSON.stringify(assets));
-const links=new Set();
-let sources=0;
-class Node {
-  constructor() { this.port={postMessage(){}}; }
-  connect(n) { this.to=n;return n; }
-  disconnect() { this.to=null; }
+
+{
+  const f=fixture(), m=f.player;
+  f.players.length=0;
+  assert.equal(f.inject(),'no-player');
+  f.players.push(m);
+  m.paused=true;f.emit('loadedmetadata');
+  assert.equal(f.state().status,'waiting');assert.ok(!f.ctx);
+  m.mediaKeys={};m.paused=false;f.emit('play');
+  assert.equal(f.state().status,'protected');
+  m.mediaKeys=null;m.currentSrc='https://unrelated.invalid/media';f.emit('canplay');
+  assert.equal(f.state().status,'cross-origin');assert.ok(!f.ctx);
+  f.options.state='suspended';
+  m.currentSrc='blob:https://www.youtube.com/123';f.emit('playing');
+  await Promise.resolve();
+  assert.equal(f.state().status,'gesture');assert.equal(f.sources.size,0);
+  f.options.allowResume=true;f.frame.document.emit('pointerdown');
+  await f.wait('waiting');
+  assert.equal(f.state().lite,false);
+  const route=f.sources.get(m), first=route.to, second=first.to;
+  await exercise(f,'s');
+  assert.equal(f.inject(),'on');
+  assert.equal(f.processors.length,2);
+  m.paused=true;f.emit('pause');
+  assert.equal(f.state().status,'waiting');
+  assert.ok(route.to===f.output && !first.to && !second.to);
+  m.paused=false;f.emit('play');f.emit('playing');
+  assert.ok(route.to===first && first.to===second && second.to===f.output);
+  m.seeking=true;f.emit('seeking');assert.equal(route.to,f.output);
+  m.seeking=false;f.emit('seeked');
+  for(const n of [first,second]) n.port.onmessage({data:{type:'FLOWING',epoch:1}});
+  assert.equal(f.state().status,'waiting');
+  assert.equal(f.processors.length,2);
+  assert.equal(first.processor.epoch,3);
+  assert.equal(second.processor.epoch,3);
+  vm.runInContext('Uint8Array.fromBase64=undefined',f.context);
+  assert.equal(f.inject(true),'starting');
+  assert.equal(route.to,f.output);
+  assert.ok(first.processor.done && !second.processor.alive);
+  await f.wait('waiting');
+  assert.equal(f.state().lite,true);
+  assert.equal(f.sources.size,1);assert.equal(f.moduleCount,1);
+  await exercise(f,'t');
+  f.frame.emit('pagehide');assert.equal(route.to,f.output);
+  assert.equal(f.frame.document.active(),0);
+  f.frame.emit('pageshow');await f.wait('waiting');
+  const replacement=f.media();
+  m.isConnected=false;f.players.push(replacement);
+  for(const observer of [...f.observers]) observer.callback();
+  assert.equal(route.to,f.output);
+  await f.wait('waiting');
+  const other=f.sources.get(replacement);
+  assert.equal(other.to.to.to,f.output);
+  assert.equal(f.sources.size,2);
+  other.to.to.onprocessorerror();
+  assert.equal(other.to,f.output);
+  assert.equal(f.state().status,'error');
+  await f.wait('waiting');
+  assert.equal(other.to.to.to,f.output);
+  f.emit('encrypted',replacement);assert.equal(other.to,f.output);
+  assert.equal(f.state().status,'protected');
+  replacement.ended=true;f.emit('ended',replacement);
+  assert.equal(f.state().status,'no-player');
+  m.isConnected=true;f.emit('play');await f.wait('waiting');
+  f.stop();
+  f.emit('play');f.frame.emit('pageshow');
+  assert.equal(f.state().status,'off');assert.equal(route.to,f.output);
+  assert.equal(f.inject(true),'starting');await f.wait('waiting');
+  f.stop();
+  console.log('PASS late/suspended player, cross-origin, protected, pause/seek, stale messages, live switch, SPA, retry, page lifecycle, stop and re-enable');
 }
-const fakeSource=new Node(), output=new Node();
-const media={...events(),currentSrc:'blob:https://www.youtube.com/123',readyState:3,paused:false,clientWidth:600,isConnected:true};
-const doc={...events(),querySelectorAll:()=>[media],baseURI:'https://www.youtube.com/watch'};
-const frame={document:doc,location:{origin:'https://www.youtube.com'},URL,Blob,atob,clearTimeout,setTimeout,Symbol};
-frame.window=frame;
-frame.isSecureContext=true;
-frame.AudioContext=class {
-  constructor() {this.destination=output;this.state='running';this.audioWorklet={async addModule(blob){assert.ok(blob.startsWith('blob:'));}};}
-  createMediaElementSource() {sources++;return fakeSource;}
-};
-frame.AudioWorkletNode=class extends Node {
-  constructor(ctx,id,options) {
-    super();
-    assert.equal(Buffer.from(options.processorOptions.wasmBytes).toString('base64'),
-      id==='sift-enhance'?assets.model:assets.noise);
-    links.add(this);
-    queueMicrotask(()=>this.port.onmessage?.({data:{type:'PROCESSOR_READY'}}));
-  }
-};
-const context=vm.createContext(frame);
-const execute=()=>vm.runInContext(run,context);
-const state=()=>vm.runInContext("window[Symbol.for('sift.NoMusic.v2')]",context);
-const tick=()=>new Promise(resolve=>setTimeout(resolve,15));
-media.mediaKeys={}; assert.equal(execute(),'protected');
-media.mediaKeys=null;media.currentSrc='https://unrelated.invalid/media'; assert.equal(execute(),'cross-origin');
-media.currentSrc='blob:https://www.youtube.com/123'; assert.equal(execute(),'starting');
-await tick();assert.equal(state().status,'waiting');assert.equal(fakeSource.to.to.to,output);
-fakeSource.to.port.onmessage({data:{type:'FLOWING'}});assert.equal(state().status,'on');
-const first=fakeSource.to, second=first.to;
-media.paused=true;media.emit('pause');
-assert.ok(!fakeSource.to&&!first.to&&!second.to);
-media.paused=false;media.emit('play');media.emit('play');
-assert.ok(fakeSource.to===first&&first.to===second&&second.to===output);
-assert.equal(links.size,2);
-media.ended=true;media.emit('ended');assert.ok(!fakeSource.to&&!first.to&&!second.to);
-state().stop();assert.equal(fakeSource.to,output);assert.equal(media.active()+doc.active(),0);
-vm.runInContext('Uint8Array.fromBase64=undefined',context);
-media.ended=false;media.paused=true;
-execute();await tick();assert.equal(sources,1);assert.equal(state().status,'waiting');assert.ok(!fakeSource.to);
-media.paused=false;media.emit('play');assert.equal(fakeSource.to.to.to,output);
-fakeSource.to.onprocessorerror();assert.equal(fakeSource.to,output);assert.equal(state().status,'error');
-assert.equal(media.active()+doc.active(),0);
-console.log('PASS player guards, WASM decoding, pause/resume, late start, cleanup, bypass and processor error recovery');
+
+{
+  const f=fixture();
+  f.options.moduleError=new DOMException('Blocked','SecurityError');
+  f.inject(); await f.wait('csp');assert.equal(f.sources.size,0);
+  f.options.moduleError=new DOMException('Unable to load','AbortError');
+  f.inject();await f.wait('module');assert.equal(f.sources.size,0);
+  f.frame.document.emit('securitypolicyviolation',{blockedURI:'blob'});
+  assert.equal(f.state().status,'csp');
+  f.options.moduleError=null;f.options.siteOwned=true;
+  f.inject();await f.wait('in-use');assert.equal(f.sources.size,0);
+  f.stop();
+}
+{
+  const f=fixture();
+  f.options.rate=44100;assert.equal(f.inject(),'sample-rate');
+  assert.equal(f.sources.size,0);f.stop();
+}
+{
+  const f=fixture();
+  f.frame.WebAssembly={compile:async()=>{throw new Error('Compile failure');}};
+  f.inject();await f.wait('wasm');assert.equal(f.sources.size,0);f.stop();
+}
+{
+  const f=fixture();
+  assert.equal(f.inject(),'starting');assert.equal(f.inject(true),'starting');
+  f.options.holdReady=true;
+  const limit=performance.now()+3000;
+  while (f.processors.length<2 && performance.now()<limit) await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal(f.processors.length,2);
+  assert.equal(f.moduleCount,1);
+  assert.equal(f.sources.size,0);
+  f.stop();
+  await Promise.resolve();
+  assert.equal(f.ctx.state,'closed');
+  assert.ok(f.processors[0].done && !f.processors[1].alive);
+  f.options.holdReady=false;
+  assert.equal(f.inject(),'starting');f.stop();
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.equal(f.sources.size,0);
+  assert.equal(f.state().status,'off');
+}
+console.log('PASS CSP, module, sample rate, site-owned, WASM, in-flight switch and cancellation preserve native audio');

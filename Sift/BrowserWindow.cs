@@ -352,7 +352,7 @@ internal sealed partial class BrowserWindow : Window
         toast.Background = Ink;
         toast.Child = Prose(message, 13, Ground);
         toast.Visible(true);
-        Reveal(toast, 0, 7, 155, .55f);
+        Fade(toast);
         toastTimer.Start();
     }
     void Dirty()
@@ -400,9 +400,9 @@ internal sealed partial class BrowserWindow : Window
         Here.Select(tab, true);
         DismissFind();
         Dismiss(false);
-        // A warm switch keeps both trees alive. A pending model refresh,
-        // layout change or split always takes the normal reconciliation path.
-        if (!quitting && ready && !redraw.IsEnabled && Here.Active == tab.Id &&
+        // A background favicon or progress refresh can keep its scheduled
+        // redraw. RefreshSelection still checks the layout, order and split.
+        if (!quitting && ready && Here.Active == tab.Id &&
             Here.Panes.Count == 0 && onStage.Count == 1 && onStage[0] is { Disposed: false } old &&
             old.Tab.Id == previous && previous != tab.Id && pages.TryGetValue(tab.Id, out var next) &&
             next.Tab == tab && !next.Disposed && RefreshSelection(old.Tab, tab))
@@ -526,7 +526,7 @@ internal sealed partial class BrowserWindow : Window
         state.Index = state.Spaces.IndexOf(s);
         scrolledTo = Guid.Empty;
         Rebuild();
-        Reveal(stage, 0, 0, 140, .86f);
+        AnimateLayout();
     }
     void AddPane(BrowserTab? tab = null)
     {

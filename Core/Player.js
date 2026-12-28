@@ -1,133 +1,280 @@
-// Runs only in the selected web document after an explicit user command.
-// No page-to-host API, captureStream, microphone, or outbound requests.
+// Injected only for a user-enabled NoMusic setting. All processing stays
+// in this document. No host object, capture, microphone or network access.
 ((assets) => {
   'use strict';
   const key = Symbol.for('sift.NoMusic.v2');
   const old = window[key];
-  if (old?.busy) return old.status;
-  const media = Array.from(document.querySelectorAll('video,audio'))
-    .filter(x => !x.ended && x.readyState >= 1)
-    .sort((a, b) => Number(a.paused) - Number(b.paused) || b.clientWidth - a.clientWidth)[0];
-  if (!media) return 'no-player';
-  if (!window.isSecureContext || !window.AudioWorkletNode || !window.AudioContext) return 'unsupported';
-  if (media.mediaKeys || media.srcObject) return 'protected';
-  const url = new URL(media.currentSrc || media.src || '', document.baseURI);
-  if (url.origin !== location.origin && media.crossOrigin == null) return 'cross-origin';
-  if (old?.status === 'on' && old.media === media) return 'on';
-  const ctx = old?.ctx || new AudioContext({ sampleRate: 48000, latencyHint: 'playback' });
-  const state = window[key] = old || { ctx, sources: new WeakMap(), loaded: new Set() };
-  if (state.stop) state.stop();
-  let live = true, connected = false, enhance, post, input;
-  state.busy = true;
-  state.media = media;
-  state.status = 'starting';
+  const lite = assets.lite === true;
+  if (old?.lite === lite && typeof old.refresh === 'function') return old.refresh();
+  if (typeof old?.stop === 'function') old.stop();
+
+  // Chromium permits only one source per element for its entire lifetime.
+  // Preserve the dry signal path, never a model or processor, between runs.
+  const shared = old?.shared || { ctx: null, sources: new WeakMap(), loaded: null };
+  const state = window[key] = { shared, status: 'no-player', lite, stop, refresh };
+  const encrypted = new WeakSet();
+  const events = ['play', 'playing', 'pause', 'ended', 'emptied', 'loadedmetadata',
+    'canplay', 'volumechange', 'seeking', 'seeked', 'encrypted', 'error'];
+  let enabled = true, hidden = false, route, compiled, retry, failed, resuming;
+  let ctx = shared.ctx;
+
   function bytes(text) {
-    if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(text).buffer;
+    if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(text);
     const raw = atob(text), result = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) result[i] = raw.charCodeAt(i);
-    return result.buffer;
+    return result;
   }
-  async function module(name, source) {
-    if (state.loaded.has(name)) return;
-    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-    try {
-      await ctx.audioWorklet.addModule(url);
-      state.loaded.add(name);
-    } finally { URL.revokeObjectURL(url); }
+  async function loadWorklet() {
+    // Adapt the hash-verified ISC RNNoise source in memory to accept a
+    // precompiled module. Avoid synchronous compilation on either thread.
+    const marker = 'const wasmModule = new WebAssembly.Module(wasmBytes);';
+    if (!assets.post.includes(marker)) throw new Error('Unknown RNNoise adapter');
+    const source = assets.post.replace(marker, 'const wasmModule = wasmBytes;');
+    const url = URL.createObjectURL(new Blob([source, '\n', assets.pre], { type: 'text/javascript' }));
+    try { await ctx.audioWorklet.addModule(url); }
+    finally { URL.revokeObjectURL(url); }
   }
-  function startAudio() { if (live && ctx.state === 'suspended') ctx.resume().catch(() => {}); }
-  function reset() { if (live) enhance?.port.postMessage({ type: 'RESET' }); }
-  // Both worklets skip their model when they have no input. Disconnect just
-  // this route during a pause, leaving earlier bypassed sources playing.
-  function playback() {
-    if (!live || !input) return;
-    const playing = !media.paused && !media.ended;
-    if (playing === connected) return;
+  async function models() {
+    if (!compiled) {
+      compiled = Promise.all([WebAssembly.compile(bytes(assets.model)), WebAssembly.compile(bytes(assets.noise))]);
+      compiled.catch(() => { compiled = null; });
+    }
+    return compiled;
+  }
+  function reason(media) {
+    if (media.mediaKeys || media.srcObject || encrypted.has(media)) return 'protected';
+    const src = media.currentSrc || media.src;
+    if (!src || media.readyState < 1) return 'waiting';
     try {
-      if (playing) {
-        input.connect(enhance);
-        enhance.connect(post);
-        post.connect(ctx.destination);
-      } else {
-        input.disconnect();
-        enhance.disconnect();
-        post.disconnect();
+      if (new URL(src, document.baseURI).origin !== location.origin && media.crossOrigin == null) return 'cross-origin';
+    } catch { return 'cross-origin'; }
+    if (!window.isSecureContext || !window.AudioWorkletNode || !window.AudioContext || !window.WebAssembly)
+      return 'unsupported';
+    return '';
+  }
+  function playing(media) {
+    return media.isConnected && !media.ended && !media.error && !media.paused && !media.seeking;
+  }
+  function pick(target) {
+    let best, rank = 0;
+    for (const m of document.querySelectorAll('video,audio')) {
+      if (!m.isConnected || m.ended || m.error) continue;
+      let score = playing(m) ? 8 : 1;
+      if (!m.muted && m.volume !== 0) score += 4;
+      if (m === target) score += 2;
+      else if (m === route?.media) score++;
+      if (score > rank) { rank = score; best = m; }
+    }
+    return best;
+  }
+  function bypass(r) {
+    if (!r.input) return;
+    r.input.disconnect();
+    r.input.connect(ctx.destination);
+    r.first.disconnect();
+    r.second.disconnect();
+    r.connected = false;
+  }
+  function release() {
+    const r = route;
+    if (!r) return;
+    route = null;
+    clearTimeout(r.timer);
+    r.watcher?.disconnect();
+    try { bypass(r); } catch {}
+    for (const node of [r.first, r.second]) {
+      if (!node) continue;
+      node.onprocessorerror = node.port.onmessage = null;
+      try { node.port.postMessage({ type: 'STOP' }); node.disconnect(); } catch {}
+    }
+  }
+  function fail(code, media = route?.media) {
+    release();
+    state.status = code;
+    // One delayed recovery for a failed startup or renderer error. A new
+    // playback or explicit reinjection can retry later without idle polling.
+    const again = media && !failed && ['error', 'timeout', 'module'].includes(code);
+    failed = media;
+    if (again) retry = setTimeout(() => { retry = null; update(); }, 1200);
+  }
+  function connect(r) {
+    if (r.connected || r.ready !== 3 || r !== route) return;
+    if (ctx.state !== 'running' || !playing(r.media) || reason(r.media) || r.src !== r.media.currentSrc)
+      return update();
+    try {
+      clearTimeout(r.timer);
+      r.flow = 0;
+      const reset = { type: 'RESET', epoch: ++r.epoch };
+      r.first.port.postMessage(reset);
+      r.second.port.postMessage(reset);
+      r.first.connect(r.second);
+      r.second.connect(ctx.destination);
+      // Do this last. Before both READY messages the player is untouched.
+      r.input = shared.sources.get(r.media);
+      if (!r.input) {
+        r.input = ctx.createMediaElementSource(r.media);
+        shared.sources.set(r.media, r.input);
+        shared.attached = true;
       }
-      connected = playing;
-    } catch { state.stop('error'); }
+      r.input.disconnect();
+      r.input.connect(r.first);
+      r.connected = true;
+      state.status = 'waiting';
+    } catch (e) { fail(e.name === 'InvalidStateError' ? 'in-use' : 'error'); }
   }
-  state.stop = function(reason = 'off') {
-    if (!live) return state.status;
-    live = false;
-    state.busy = false;
-    state.status = reason;
-    for (const n of [enhance, post]) {
-      if (!n) continue;
-      n.port.postMessage({ type: 'STOP' });
-      n.disconnect();
-      n.port.onmessage = n.onprocessorerror = null;
-    }
-    if (input) {
-      input.disconnect();
-      input.connect(ctx.destination);
-    }
-    document.removeEventListener('pointerdown', startAudio, true);
-    media.removeEventListener('play', startAudio);
-    for (const event of ['play', 'pause', 'ended']) media.removeEventListener(event, playback);
-    media.removeEventListener('seeking', reset);
-    state.media = null;
-    state.stop = () => state.status;
-    return state.status;
-  };
-  function ready(node) {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('No worklet response')), 5500);
-      node.onprocessorerror = () => {
-        clearTimeout(timer);
-        if (live) state.stop('error');
-        reject(new Error('Processor failed'));
-      };
-      node.port.onmessage = ({ data }) => {
-        if (data?.type === 'PROCESSOR_READY') { clearTimeout(timer); resolve(); }
-        if (live && data?.type === 'FLOWING') state.status = 'on';
-      };
-    });
-  }
-  function node(name, wasm) {
-    return new AudioWorkletNode(ctx, name, {
+  function node(r, name, wasmBytes, bit) {
+    const n = new AudioWorkletNode(ctx, name, {
       numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
       channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers',
-      processorOptions: { wasmBytes: bytes(wasm) }
+      processorOptions: { wasmBytes }
     });
+    n.onprocessorerror = () => { if (r === route) fail(r.connected ? 'error' : 'wasm'); };
+    n.port.onmessage = ({ data }) => {
+      if (route !== r) return;
+      if (data?.type === 'PROCESSOR_READY') { r.ready |= bit; connect(r); }
+      if (data?.type !== 'FLOWING' || !r.connected || data.epoch !== r.epoch) return;
+      r.flow |= bit;
+      if (r.flow === 3) { failed = null; state.status = 'on'; }
+    };
+    return n;
   }
-  (async () => {
+  async function start(r) {
+    state.status = 'starting';
+    r.timer = setTimeout(() => { if (route === r) fail('timeout'); }, 9000);
+    let stage = 'module';
     try {
-      document.addEventListener('pointerdown', startAudio, true);
-      media.addEventListener('play', startAudio);
-      for (const event of ['play', 'pause', 'ended']) media.addEventListener(event, playback);
-      media.addEventListener('seeking', reset);
-      startAudio();
-      await module('fe', assets.pre);
-      await module('rn', assets.post);
-      if (!live) return;
-      enhance = node('sift-enhance', assets.model);
-      post = node('rnnoise-processor', assets.noise);
+      if (!shared.loaded) shared.loaded = loadWorklet().catch(e => { shared.loaded = null; throw e; });
+      await shared.loaded;
+      if (r !== route) return;
+      stage = 'wasm';
+      const [enhance, noise] = await models();
+      if (r !== route) return;
       assets = null;
-      await Promise.all([ready(enhance), ready(post)]);
-      if (!live) return;
-      if (!media.isConnected || media.mediaKeys) return state.stop('protected');
-      // Route the player only when both processors are ready. Reuse the
-      // original source node on later runs to keep bypass audio reversible.
-      input = state.sources.get(media);
-      if (!input) {
-        input = ctx.createMediaElementSource(media);
-        state.sources.set(media, input);
+      r.first = node(r, 'sift-enhance', enhance, 1);
+      r.second = node(r, 'sift-rnnoise-processor', noise, 2);
+    } catch (e) {
+      if (r !== route) return;
+      if (e.name === 'SecurityError' || /content security policy|unsafe-eval|trustedscripturl|\bcsp\b/i.test(e.message))
+        stage = 'csp';
+      fail(stage);
+    }
+  }
+  function resume() {
+    if (!enabled || hidden || ctx?.state !== 'suspended') return;
+    try {
+      const request = resuming = ctx.resume();
+      request.then(() => {
+        if (resuming === request) { resuming = null; update(); }
+      }, () => { if (resuming === request) resuming = null; });
+    } catch { resuming = null; }
+  }
+  function update(target) {
+    if (!enabled || hidden) return;
+    let media;
+    try {
+      media = pick(target);
+      if (route && (media !== route.media || media?.currentSrc !== route.src)) release();
+      if (media !== failed) { clearTimeout(retry); failed = retry = null; }
+      const why = media ? reason(media) : 'no-player';
+      if (why) { release(); state.status = why; return; }
+      if (!playing(media)) {
+        if (route?.connected) bypass(route);
+        if (route && !route.input) release();
+        state.status = 'waiting';
+        return;
       }
-      input.disconnect();
-      state.status = 'waiting';
-      state.busy = false;
-      playback();
-    } catch (_) { if (live) state.stop('error'); }
-  })();
-  return state.status;
+      if (retry) return;
+      if (!ctx) {
+        ctx = shared.ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'playback' });
+        ctx.addEventListener('statechange', contextChange);
+      }
+      if (!ctx.audioWorklet || ctx.state === 'closed') { release(); state.status = 'unsupported'; return; }
+      if (ctx.sampleRate !== 48000) { release(); state.status = 'sample-rate'; return; }
+      if (ctx.state !== 'running') {
+        release();
+        state.status = 'gesture';
+        if (!resuming) resume();
+        return;
+      }
+      if (route) { connect(route); return; }
+      route = { media, src: media.currentSrc, ready: 0, epoch: 0, connected: false };
+      // Detect a removed SPA subtree without observing every DOM mutation.
+      route.watcher = new MutationObserver(() => { if (!media.isConnected) update(); });
+      for (let el = media.parentNode; el; el = el.parentNode)
+        route.watcher.observe(el, { childList: true });
+      start(route);
+    } catch (error) {
+      fail(error?.name === 'NotSupportedError' ? 'unsupported' : 'error', media);
+    }
+  }
+  function mediaEvent({ type, target }) {
+    if (!target || (target.localName !== 'video' && target.localName !== 'audio')) return;
+    if (type === 'encrypted') encrypted.add(target);
+    if (type === 'emptied') {
+      encrypted.delete(target);
+      if (target === route?.media) release();
+    }
+    update(type === 'play' || type === 'playing' ? target : null);
+  }
+  function policy(event) {
+    if (event.disposition === 'report' || !/^(blob|wasm-eval|wasm-unsafe-eval)(:|$)/.test(event.blockedURI)) return;
+    if (state.status === 'starting') fail('csp');
+    else if (state.status === 'module' || state.status === 'wasm') {
+      clearTimeout(retry);
+      retry = null;
+      state.status = 'csp';
+    }
+  }
+  function contextChange() { update(); }
+  function listen(on) {
+    const method = on ? 'addEventListener' : 'removeEventListener';
+    for (const name of events) document[method](name, mediaEvent, true);
+    document[method]('pointerdown', resume, true);
+    document[method]('keydown', resume, true);
+    document[method]('securitypolicyviolation', policy, true);
+    ctx?.[method]('statechange', contextChange);
+  }
+  function hide() {
+    hidden = true;
+    listen(false);
+    release();
+    clearTimeout(retry);
+    retry = failed = resuming = null;
+    state.status = 'waiting';
+  }
+  function show() {
+    if (!enabled || !hidden) return;
+    hidden = false;
+    listen(true);
+    update();
+  }
+  function refresh() {
+    if (!enabled) return 'off';
+    clearTimeout(retry);
+    retry = failed = null;
+    update();
+    return state.status;
+  }
+  function stop() {
+    if (!enabled) return 'off';
+    enabled = false;
+    hide();
+    window.removeEventListener('pagehide', hide);
+    window.removeEventListener('pageshow', show);
+    assets = compiled = null;
+    delete state.refresh;
+    state.status = 'off';
+    // Close an unused context (e.g. CSP or autoplay failure) unless a
+    // simultaneous model switch has claimed it. A dry path must stay live.
+    if (ctx && !shared.attached) queueMicrotask(() => {
+      if (window[key] !== state || shared.attached) return;
+      shared.ctx = shared.loaded = null;
+      ctx.close().catch(() => {});
+    });
+    return 'off';
+  }
+  window.addEventListener('pagehide', hide);
+  window.addEventListener('pageshow', show);
+  listen(true);
+  return refresh();
 })(__NO_MUSIC_INPUTS__);

@@ -5,7 +5,7 @@
 # Sift for Windows
 
 A quiet place to search, read and switch between spaces.  
-Windows 10 and 11 · x64 · Preview 0.6.1 · No Sift account required
+Windows 10 and 11 · x64 · Preview 0.6.2 · No Sift account required
 
 **[Download for Windows](https://github.com/Muchi211/Sift/releases/latest)** &nbsp; · &nbsp; [Quick start](Start-here.txt) &nbsp; · &nbsp; [What’s new](#whats-new)
 
@@ -19,11 +19,10 @@ Windows 10 and 11 · x64 · Preview 0.6.1 · No Sift account required
 
 ## What’s new
 
-- **Make room for the page.** The toolbar and tab rows start out more compact. Turn off **Settings → Tabs → Compact controls** for larger rows. Press **Ctrl+K** to find split view, spaces, reading mode, tab duplication and other commands.
-- **Switch tabs** with a sliding highlight and stationary close buttons. Use **Settings → Tabs → Reduce animations** for instant transitions.
-- **Find an open page** with **Ctrl+K** or the new search-field shortcut. Search now keeps result buttons in place while you type.
-- **Read a PDF** with smoother scrolling. Sift draws visible pages first and sharpens them as you settle.
-- **Watch a video** with less background work. The YouTube helper monitors the player more selectively, and NoMusic pauses its processing when playback stops.
+- **NoMusic stays on.** Press **Ctrl+Alt+F** to choose Lite or Standard. Sift automatically reconnects supported players and remembers the setting for this profile. Existing verified downloads start with Standard.
+- **Check the current player.** The panel distinguishes a ready filter from audio flowing through both processors. See why a player is unavailable or turn the filter off in one click.
+- **Manage extensions** with **Ctrl+Shift+E**. Open uBlock Origin, HaramBlur, NoMusic or a local extension. Common options come first. Technical details expand in place.
+- **Switch tabs and open menus** with shorter, interruptible feedback. Repeated actions skip animation, and off-screen tabs scroll into view immediately.
 
 <details>
 <summary><strong>Screenshots and shortcuts</strong></summary>
@@ -34,7 +33,7 @@ Windows 10 and 11 · x64 · Preview 0.6.1 · No Sift account required
 | **Search within PDFs** | **English and Arabic documents** |
 | [![Local PDF search](Screenshots/pdf-find.png)](Screenshots/pdf-find.png) | [![Offline document reader](Screenshots/document.png)](Screenshots/document.png) |
 
-These Windows screenshots show example documents and an empty test profile.
+[See the NoMusic controls in dark mode](Screenshots/nomusic.png). These screenshots use example documents and a clean test profile.
 
 - **Ctrl+Shift+E** opens Extensions. Review a local Manifest V3 ZIP or folder before adding it to this profile. The same panel opens individual controls for HaramBlur, NoMusic and uBlock Origin.
 - **Ctrl+Alt+B** opens the two media controls. Use **Detected items → Block** for a solid cover over items flagged by HaramBlur. **All media → Block** stops new image and media requests independently.
@@ -112,9 +111,9 @@ The distribution contains a public update verification key. The Windows account'
 
 **Ctrl+Shift+P** opens the installed Apple iCloud Passwords app. Apple handles authentication and access. This is a manual handoff. The browser never requests Apple credentials or reads passwords from the app. [Apple's Windows guide](https://support.apple.com/guide/icloud-windows/icw2babf5e03/icloud) explains the supported autofill extensions.
 
-**Ctrl+Alt+F** opens NoMusic. Use **Get NoMusic** once per profile to download the upstream archive. Sift checks all 22 runtime files, including the original license, against the embedded SHA-256 index for [revision f1a346a8d](https://github.com/mohamedsadiqaguenaou/NoMusic/tree/f1a346a8d3f6d467c44598f031c2cb1d6d2a536f). No unsigned third-party extension mirror is used. Choose one of the following modes.
+**Ctrl+Alt+F** opens NoMusic. Use **Get NoMusic and turn on** once per profile to download the upstream archive. Sift checks all 22 runtime files, including the original license, against the embedded SHA-256 index for [revision f1a346a8d](https://github.com/mohamedsadiqaguenaou/NoMusic/tree/f1a346a8d3f6d467c44598f031c2cb1d6d2a536f). No unsigned third-party extension mirror is used. Choose one of the following modes.
 
-- The local player control uses NoMusic’s FastEnhancer and RNNoise modules in a mono, 48 kHz Web Audio graph. It processes only a selected top-level audio or video element after the user clicks. It is available in private and regular tabs. It cannot process every player. Site security policy, cross-origin media, other audio processing or protected playback may prevent activation.
+- The local player control uses NoMusic’s FastEnhancer and RNNoise modules in a mono, 48 kHz Web Audio graph. After setup it automatically follows one active top-level audio or video player per web tab, including private tabs. Select Lite for lower CPU use or Standard for stronger processing. Turn off restores the original audio and persists across restarts. Switching models or opening a new video can briefly play unfiltered audio while the processors start. It cannot process every player. Site security policy, cross-origin media, other audio processing or protected playback may prevent activation.
 - The original Manifest V3 extension can be registered separately with the regular WebView2 profile. Its original popup can be opened if the runtime supports the necessary extension APIs. Registration does not guarantee a working tab-capture permission. Removing this extension leaves the verified files for the local filter.
 
 The YouTube controls use first-party ad request paths, sponsored placement selectors, and the player's ad marker. The page script temporarily mutes detected ads and uses an enabled, visible Skip button. It does not seek past video segments or modify media streams. Unknown ad formats may play. Private tabs stay private. Use Ctrl+N for the regular profile’s uBlock Origin installation. The shield’s request count includes only Sift’s own network blocks.
@@ -175,6 +174,8 @@ For the deterministic YouTube tests, run `node Checks/Media.mjs`. To run the loc
 Use `dotnet run --project Checks -c Release -- --live-release` to test the latest published public update without an account. This verifies and stages it in a temporary directory without installation.
 
 Set `SIFT_TEST_SWITCHES=1` with `--self-test` for three runs of 128 selections across 64 warmed private start tabs. Each measurement includes the selection handler and synchronous WinUI layout. The 32 ms pause between samples lets the dispatcher run and is excluded. The log reports mean, median, 95th percentile and managed allocations on the UI thread. This measures work in the browser shell. Network load, WebView2 rendering and frame presentation are outside the measurement. Leave this variable unset for normal tests.
+
+Set `SIFT_TEST_NOMUSIC=1` with `--self-test` to fetch the pinned models in a disposable test profile, then test Standard and Lite on a generated noise signal in regular and private WebView2 tabs. The fixture exercises player replacement, switching, stopping and reloading.
 
 Set `SIFT_TEST_WEBVIEW=1` with `--self-test` for the isolated engine check using only generated pages and a test extension. Leave the variable unset for the full self-test.
 

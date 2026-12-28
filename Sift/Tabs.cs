@@ -30,6 +30,7 @@ internal sealed partial class BrowserWindow
         public Button? Close;
         public TextBlock? Title;
         public Border Marker = new() { IsHitTestVisible = false, CornerRadius = new(2), Opacity = 0 };
+        public BrushTransition? SelectionFade;
         public bool Selected;
     }
     TabStyle? tabStyle;
@@ -51,7 +52,7 @@ internal sealed partial class BrowserWindow
         if (target == null || target.Selected) return false;
         RefreshCell(lastActive);
         RefreshCell(target);
-        ScrollToCurrent();
+        ScrollToCurrent(warm: true);
         return true;
     }
     void RenderTabs()
@@ -68,6 +69,7 @@ internal sealed partial class BrowserWindow
         {
             if (cells.Count > Here.Tabs.Count)
             {
+                scrolledTo = Guid.Empty;
                 var remaining = Here.Tabs.ToHashSet();
                 for (int i = cells.Count - 1; i >= 0; i--)
                 {
@@ -197,7 +199,7 @@ internal sealed partial class BrowserWindow
         return tools;
     }
     bool scrollQueued;
-    void ScrollToCurrent()
+    void ScrollToCurrent(bool warm = false)
     {
         if (full || Here.Active == scrolledTo || tabFocus is not { } el)
             return;
@@ -207,8 +209,8 @@ internal sealed partial class BrowserWindow
             el.Loaded -= AfterLoad;
             if (el == tabFocus) QueueTabScroll();
         }
-        if (el.IsLoaded) QueueTabScroll();
-        else el.Loaded += AfterLoad;
+        if (!el.IsLoaded) el.Loaded += AfterLoad;
+        else if (!warm || !RevealCurrentTab()) QueueTabScroll();
     }
     void QueueTabScroll()
     {
@@ -216,15 +218,31 @@ internal sealed partial class BrowserWindow
         scrollQueued = DispatcherQueue.TryEnqueue(() =>
         {
             scrollQueued = false;
-            if (quitting || full || tabFocus is not { IsLoaded: true } target) return;
-            var viewport = state.TopTabs ? acrossScroll : tabsScroll;
-            var pos = target.TransformToVisual(viewport).TransformPoint(default);
-            double start = state.TopTabs ? pos.X : pos.Y;
-            double end = start + (state.TopTabs ? target.ActualWidth : target.ActualHeight);
-            double size = state.TopTabs ? viewport.ViewportWidth : viewport.ViewportHeight;
-            if (start >= -.5 && end <= size + .5) return;
-            target.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = MotionEnabled && start > -size && end < size * 2 });
+            RevealCurrentTab();
         });
+    }
+    // Work in the scroll content's coordinates. A warm switch changes only
+    // the offset needed to reveal the row, without queuing native animations.
+    // Share one post-layout check for new rows and rapid off-screen switches.
+    bool RevealCurrentTab()
+    {
+        if (quitting || full || tabFocus is not { IsLoaded: true } target) return true;
+        bool top = state.TopTabs;
+        var viewport = top ? acrossScroll : tabsScroll;
+        double size = top ? viewport.ViewportWidth : viewport.ViewportHeight;
+        if (size <= 0) return false;
+        double limit = top ? viewport.ScrollableWidth : viewport.ScrollableHeight;
+        if (limit <= .5) return true;
+        var pos = target.TransformToVisual(top ? tabRow : tabColumn).TransformPoint(default);
+        double start = top ? pos.X : pos.Y;
+        double end = start + (top ? target.ActualWidth : target.ActualHeight);
+        double offset = top ? viewport.HorizontalOffset : viewport.VerticalOffset;
+        if (start >= offset - .5 && end <= offset + size + .5) return true;
+        double next = Math.Clamp(start < offset ? start : Math.Min(start, end - size), 0, limit);
+        if (Math.Abs(next - offset) <= .5) return true;
+        if (top) viewport.ChangeView(next, null, null, true);
+        else viewport.ChangeView(null, next, null, true);
+        return false;
     }
     Border TabRow(BrowserTab t, bool small, bool top)
     {
@@ -254,8 +272,8 @@ internal sealed partial class BrowserWindow
         cell.Selected = active;
         if (switched)
         {
-            if (cell.Host.IsLoaded && MotionEnabled)
-                cell.Host.BackgroundTransition ??= new BrushTransition { Duration = TimeSpan.FromMilliseconds(115) };
+            if (active && AnimateSelection(lastActive, cell))
+                cell.Host.BackgroundTransition = cell.SelectionFade ??= new BrushTransition { Duration = TimeSpan.FromMilliseconds(60) };
             else cell.Host.BackgroundTransition = null;
             cell.Marker.Opacity = active ? 1 : 0;
         }
@@ -270,7 +288,6 @@ internal sealed partial class BrowserWindow
         if (active)
         {
             tabFocus = cell.Host;
-            if (switched) GlideMarker(lastActive, cell);
             lastActive = cell;
         }
     }

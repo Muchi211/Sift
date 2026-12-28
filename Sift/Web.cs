@@ -18,7 +18,15 @@ internal sealed class PageState : IDisposable
     internal int Blocked, Ticket, Downloads;
     internal string? MaskScriptId;
     internal string PausedHost = "";
-    internal bool FilteringAudio;
+    internal int MusicEpoch;
+    internal bool MusicAttached, MusicPending;
+    internal string MusicStatus = "no-player";
+    internal void ResetMusic()
+    {
+        MusicEpoch++;
+        MusicAttached = MusicPending = false;
+        MusicStatus = "no-player";
+    }
     internal ulong NavigationId;
     internal string? Failure;
     internal DateTimeOffset LastHidden = DateTimeOffset.Now;
@@ -80,7 +88,8 @@ internal sealed class PageState : IDisposable
             }
             catch { }
         }
-        Playing = Sleeping = Suspending = FilteringAudio = false;
+        Playing = Sleeping = Suspending = false;
+        ResetMusic();
     }
     public void Dispose()
     {
@@ -177,7 +186,7 @@ internal sealed partial class BrowserWindow
             if (p.NavigationId != e.NavigationId)
             {
                 p.NavigationId = e.NavigationId;
-                p.FilteringAudio = false;
+                p.ResetMusic();
                 if (p.PausedHost != Navigation.Host(e.Uri))
                     p.PausedHost = "";
                 p.Blocked = 0;
@@ -191,11 +200,12 @@ internal sealed partial class BrowserWindow
             p.Tab.Url = e.Uri;
             Changed();
         };
-        core.SourceChanged += (_, _) =>
+        core.SourceChanged += (_, e) =>
         {
             if (!Live() || !Navigation.Web(core.Source))
                 return;
             p.Tab.Url = core.Source;
+            if (!e.IsNewDocument) QueueMusic(p);
             Changed();
         };
         core.HistoryChanged += (_, _) => { if (Live()) Changed(); };
@@ -210,6 +220,7 @@ internal sealed partial class BrowserWindow
         {
             if (!Live() || p.NavigationId != e.NavigationId) return;
             ApplyWebZoom(p);
+            QueueMusic(p);
             if (Protects(p, Navigation.Host(core.Source)))
                 _ = HideSlots(p);
         };
@@ -233,6 +244,7 @@ internal sealed partial class BrowserWindow
             if (e.IsSuccess || e.HttpStatusCode >= 400)
             {
                 state.Record(p.Tab);
+                QueueMusic(p);
                 if (Protects(p, Navigation.Host(p.Tab.Url)))
                     _ = HideSlots(p);
                 App.TraceCheck($"WebView2 HTTP {e.HttpStatusCode} {Navigation.Authority(p.Tab.Url)} {p.Tab.Title}");
@@ -274,7 +286,13 @@ internal sealed partial class BrowserWindow
         };
         core.LaunchingExternalUriScheme += (_, e) => { e.Cancel = true; if (Live()) Notify("Opening other apps is disabled in this preview."); };
         core.WindowCloseRequested += (_, _) => { if (Live() && p.Tab != Current) DispatcherQueue.TryEnqueue(() => CloseTab(p.Tab)); };
-        core.IsDocumentPlayingAudioChanged += (_, _) => { if (Live()) { p.Playing = core.IsDocumentPlayingAudio; Changed(); } };
+        core.IsDocumentPlayingAudioChanged += (_, _) =>
+        {
+            if (!Live()) return;
+            p.Playing = core.IsDocumentPlayingAudio;
+            if (p.Playing) QueueMusic(p);
+            Changed();
+        };
         core.ProcessFailed += (_, e) =>
         {
             if (!Live() || e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited))
@@ -562,6 +580,7 @@ internal sealed partial class BrowserWindow
         {
             p.Core?.Resume();
             p.Sleeping = false;
+            QueueMusic(p);
             Changed();
         }
         catch { }
