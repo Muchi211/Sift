@@ -6,15 +6,16 @@ namespace Sift;
 internal sealed partial class BrowserWindow
 {
     BrowserTab? dragged;
-    // Keep the tree in place during page loads and tab switches. Rebuild its
-    // structure only for a change to tab order, pinning, theme, or layout.
-    readonly record struct TabStyle(Space Space, string Name, int Tint, int Count, bool Top, bool Folded, bool Night, double Width);
+    // Keep rows and keyboard focus in place during page loads, switches,
+    // theme changes, and routine tab additions and removals.
+    readonly record struct TabStyle(Space Space, string Name, int Tint, int Count, bool Top, bool Folded, double Width);
     readonly record struct Badge(string Label, string Url, bool Muted, bool Playing, bool Sleeping,
         bool Loading, bool Split, object? Favicon);
     sealed record Cell(BrowserTab Tab, bool Pinned, Border Host, bool Small, bool Top)
     {
         public Badge? Last;
         public Button? Hit;
+        public Button? Close;
         public TextBlock? Title;
         public bool Selected;
     }
@@ -29,21 +30,35 @@ internal sealed partial class BrowserWindow
         side.Visible(!top && !full);
         strip.Visible(top && !full);
         head.Visible(!full);
-        side.Width = Folded ? 54 : state.SideWidth;
-        var style = new TabStyle(Here, Here.Name, Here.Tint, state.Spaces.Count, top, Folded, Night, side.Width);
-        if (style == tabStyle && cells.Count == Here.Tabs.Count)
+        side.Width = Folded ? 74 : state.SideWidth;
+        var style = new TabStyle(Here, Here.Name, Here.Tint, state.Spaces.Count, top, Folded, side.Width);
+        if (style == tabStyle)
         {
-            bool same = true;
-            for (int i = 0; i < cells.Count; i++)
-                if (cells[i].Tab != Here.Tabs[i] || cells[i].Pinned != Here.Tabs[i].Pinned)
-                {
-                    same = false;
-                    break;
-                }
-            if (same)
+            if (cells.Count > Here.Tabs.Count)
             {
-                foreach (var cell in cells)
-                    RefreshCell(cell);
+                var remaining = Here.Tabs.ToHashSet();
+                for (int i = cells.Count - 1; i >= 0; i--)
+                {
+                    var cell = cells[i];
+                    if (remaining.Contains(cell.Tab) || cell.Pinned && !top) continue;
+                    (top ? tabRow : tabColumn).Children.Remove(cell.Host);
+                    cells.RemoveAt(i);
+                }
+            }
+            int prefix = 0;
+            while (prefix < cells.Count && prefix < Here.Tabs.Count &&
+                cells[prefix].Tab == Here.Tabs[prefix] && cells[prefix].Pinned == Here.Tabs[prefix].Pinned)
+                prefix++;
+            // A change to the pinned grid or tab order needs a full layout.
+            if (prefix == cells.Count && (prefix == Here.Tabs.Count || !Here.Tabs[prefix].Pinned))
+            {
+                for (int i = 0; i < prefix; i++) RefreshCell(cells[i]);
+                for (int i = prefix; i < Here.Tabs.Count; i++)
+                {
+                    var item = TabRow(Here.Tabs[i], !top && Folded, top);
+                    if (top) tabRow.Children.Add(item);
+                    else tabColumn.Children.Insert(tabColumn.Children.Count - 1, item);
+                }
                 ScrollToCurrent();
                 return;
             }
@@ -54,6 +69,7 @@ internal sealed partial class BrowserWindow
         tabColumn.Children.Clear();
         tabRow.Children.Clear();
         tabFocus = null;
+        scrolledTo = Guid.Empty;
         spaceButton.Child = null;
         bottomTools.Child = null;
         if (strip.Child is Grid previous)
@@ -68,7 +84,7 @@ internal sealed partial class BrowserWindow
             foreach (var t in Here.Tabs)
                 tabRow.Children.Add(TabRow(t, t.Pinned, true));
             line.Add(Tool("\uE710", "New tab  Ctrl+T", () => NewTab()), 2);
-            line.Add(Tool("\uE70D", "Search tabs  Ctrl+K", () => ShowAddress(true)), 3);
+            line.Add(Tool("\uE70D", "Search tabs and tools  Ctrl+K", () => ShowAddress(true)), 3);
             strip.Child = line;
         }
         else
@@ -78,7 +94,7 @@ internal sealed partial class BrowserWindow
             if (Here.Tabs.Any(t => t.Pinned))
             {
                 StackPanel? line = null;
-                int pos = 0, perLine = Folded ? 1 : Math.Max(3, (int)((side.Width - 12) / 42));
+                int pos = 0, perLine = Folded ? 1 : Math.Max(2, (int)((side.Width - 14) / 64));
                 foreach (var t in Here.Tabs.Where(t => t.Pinned))
                 {
                     if (pos++ % perLine == 0)
@@ -88,7 +104,7 @@ internal sealed partial class BrowserWindow
                         tabColumn.Children.Add(line);
                     }
                     var item = TabRow(t, true, false);
-                    item.Width = Folded ? 38 : (side.Width - 15 - (perLine - 1) * 4) / perLine;
+                    item.Width = (side.Width - 20 - (perLine - 1) * 4) / perLine;
                     line!.Children.Add(item);
                 }
                 tabColumn.Children.Add(Rule());
@@ -128,6 +144,7 @@ internal sealed partial class BrowserWindow
     {
         var cell = new Cell(t, t.Pinned, new Border(), small, top);
         cells.Add(cell);
+        cell.Host.Child = BuildTab(cell, t, small, top);
         RefreshCell(cell);
         return cell.Host;
     }
@@ -141,19 +158,22 @@ internal sealed partial class BrowserWindow
         if (changed)
         {
             cell.Last = badge;
-            cell.Host.Child = BuildTab(cell, t, cell.Small, cell.Top);
+            // Preserve the two buttons (and their pointer captures) while a page,
+            // favicon or media state is changing under the cursor.
+            UpdateTabContents(cell, t, p);
         }
         if (!changed && active == cell.Selected)
             return;
         cell.Selected = active;
-        var b = cell.Hit!;
-        b.Background = active ? Wash : t.Pinned ? Tile : Clear;
-        b.BorderBrush = badge.Split ? Brush(Tints[Here.Tint], active ? (byte)150 : (byte)55) : Clear;
+        cell.Host.Background = active ? ActiveTab : t.Pinned ? Tile : Clear;
+        cell.Host.BorderBrush = badge.Split ? Brush(Tints[Here.Tint], active ? (byte)150 : (byte)55) : Clear;
+        if (cell.Close?.Content is FontIcon icon)
+            icon.Foreground = active ? Ink : Muted;
         if (cell.Title != null)
             cell.Title.Foreground = active ? Ink : Muted;
         if (active)
         {
-            tabFocus = b;
+            tabFocus = cell.Host;
             if (lastActive != Guid.Empty && lastActive != t.Id)
                 Reveal(cell.Host, cell.Top ? 0 : 3, cell.Top ? 2 : 0, 140, .78f);
             lastActive = t.Id;
@@ -199,7 +219,7 @@ internal sealed partial class BrowserWindow
         letter.HorizontalAlignment = H.Center;
         return new Border
         {
-            Background = large ? Wash : Brush(Night ? 0x39393cu : 0xe8e8eau),
+            Background = large ? Wash : MonogramFill,
             Width = size,
             Height = size,
             CornerRadius = new(large ? 10 : 4),
@@ -226,13 +246,10 @@ internal sealed partial class BrowserWindow
             return Icon("\uE721", 14, Muted);
         return Monogram(t.Label, size);
     }
-    FrameworkElement BuildTab(Cell cell, BrowserTab t, bool small, bool top)
+    void UpdateTabContents(Cell cell, BrowserTab t, PageState? p)
     {
-        var p = pages.GetValueOrDefault(t.Id);
-        var row = GridOf();
-        if (top)
-            row.Width = small ? 39 : 184;
-        var body = GridOf(small ? [Star()] : [Px(22), Star(), Auto, Px(19)]);
+        bool small = cell.Small;
+        var body = GridOf(small ? [Star()] : [Px(21), Star(), Auto]);
         body.Add(Mark(t, small));
         if (!small)
         {
@@ -243,32 +260,45 @@ internal sealed partial class BrowserWindow
             else if (Here.Panes.Contains(t.Id))
                 body.Add(Icon("\uE8A9", 12, Accent), 2);
         }
-        var b = cell.Hit = row.Add(Clickable(body, t.Label + (t.IsBlank ? "" : "\n" + t.Url), () => Select(t), small ? 34 : 29));
-        b.HorizontalContentAlignment = H.Stretch;
-        b.Padding = new(small ? 3 : 7, 0, 5, 0);
-        b.CornerRadius = new(7);
-        b.BorderThickness = new(1);
+        var b = cell.Hit!;
+        b.Content = body;
         b.Opacity = p?.Sleeping == true ? .72 : 1;
+        Name(b, t.Label + (t.IsBlank || t.Local ? "" : "\n" + t.Url));
+        Name(cell.Close!, "Close " + t.Label + "    Ctrl+W");
+    }
+    FrameworkElement BuildTab(Cell cell, BrowserTab t, bool small, bool top)
+    {
+        // The select and close buttons occupy separate columns in every layout.
+        // This also gives pinned, touch and compact tabs a real close target.
+        var row = GridOf([Star(), Auto]);
+        cell.Host.CornerRadius = new(8);
+        cell.Host.BorderThickness = new(1);
+        if (top)
+            row.Width = small ? 62 : 184;
+        var b = cell.Hit = row.Add(Clickable("", t.Label, () => Select(t), 32));
+        b.HorizontalContentAlignment = H.Stretch;
+        b.Padding = small ? new(1, 0, 0, 0) : new(6, 0, 3, 0);
+        b.CornerRadius = new(7);
         PressFeedback(b);
-        if (!small)
+        var close = cell.Close = row.Add(Tool("\uE711", "Close tab", () => CloseTab(t), small ? 24 : 28, 13), 1);
+        close.Height = 28;
+        close.Margin = new(0, 0, small ? 1 : 2, 0);
+        PressFeedback(close);
+        row.RightTapped += (_, e) => { e.Handled = true; TabMenu(b, t); };
+        b.KeyDown += (_, e) =>
         {
-            var close = row.Add(Tool("\uE711", "Close " + t.Label, () => CloseTab(t), 23, 10));
-            close.Height = 23;
-            close.HorizontalAlignment = H.Right;
-            close.Margin = new(0, 0, 4, 0);
-            close.Opacity = 0;
-            row.PointerEntered += (_, _) => close.Opacity = 1;
-            row.PointerExited += (_, _) => close.Opacity = close.FocusState == FocusState.Keyboard ? 1 : 0;
-            close.GotFocus += (_, _) => close.Opacity = 1;
-            close.LostFocus += (_, _) => close.Opacity = 0;
-        }
-        b.RightTapped += (_, e) => { e.Handled = true; TabMenu(b, t); };
-        b.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
-        {
-            if (e.GetCurrentPoint(b).Properties.IsMiddleButtonPressed)
+            if (e.Key == Key.Application || (e.Key == Key.F10 && KeyboardModifiers() == VirtualKeyModifiers.Shift))
             {
                 e.Handled = true;
-                DispatcherQueue.TryEnqueue(() => CloseTab(t));
+                TabMenu(b, t);
+            }
+        };
+        row.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (e.GetCurrentPoint(row).Properties.IsMiddleButtonPressed)
+            {
+                e.Handled = true;
+                DispatcherQueue.TryEnqueue(() => { if (!quitting) CloseTab(t); });
             }
         }), true);
         b.CanDrag = true;
@@ -285,12 +315,8 @@ internal sealed partial class BrowserWindow
         if (!t.Private && !t.Local)
             menu.Option(t.Pinned ? "Unpin tab" : "Pin tab", () => { Here.Pin(t); Changed(); }, "\uE718");
         if (t.LocalPath is string path)
-        {
             menu.Option("Show in folder", () => RevealFile(path), "\uE838");
-            menu.Option("Duplicate", () => OpenFiles([path], t.Private), "\uE8C8");
-        }
-        else
-            menu.Option("Duplicate", () => NewTab(t.Url, t.Private), "\uE8C8");
+        menu.Option("Duplicate tab    Ctrl+Shift+K", () => DuplicateTab(t), "\uE8C8");
         menu.Option(t.Muted ? "Unmute tab" : "Mute tab", () => Mute(t), t.Muted ? "\uE767" : "\uE74F");
         if (t != Current && !Here.Panes.Contains(t.Id))
             menu.Option("Open beside current page", () => AddPane(t), "\uE8A9", Here.Panes.Count < 4);
@@ -315,8 +341,43 @@ internal sealed partial class BrowserWindow
             menu.Items.Add(sub);
         }
         menu.Divider();
-        menu.Option("Close tab     Ctrl+W", () => CloseTab(t), "\uE711");
+        menu.Option("Close tab    Ctrl+W", () => CloseTab(t), "\uE711");
+        AddTabActions(menu, t);
         menu.ShowMenu(b);
+    }
+    void DuplicateTab(BrowserTab tab)
+    {
+        if (tab.LocalPath is string path)
+            OpenFiles([path], tab.Private);
+        else
+            NewTab(tab.Url, tab.Private);
+    }
+    void AddTabActions(MenuFlyout menu, BrowserTab tab)
+    {
+        menu.Option("Close other tabs", () => CloseRelatedTabs(tab, false), null, RelatedTabs(tab, false).Any());
+        menu.Option(state.TopTabs ? "Close tabs to the right" : "Close tabs below",
+            () => CloseRelatedTabs(tab, true), null, RelatedTabs(tab, true).Any());
+        menu.Option("Reopen closed tab    Ctrl+Shift+T", Undo, "\uE7A7", closed.Count > 0);
+    }
+    IEnumerable<BrowserTab> RelatedTabs(BrowserTab keep, bool after)
+    {
+        int index = Here.Tabs.IndexOf(keep);
+        if (index < 0) yield break;
+        for (int i = Here.Tabs.Count - 1; i >= (after ? index + 1 : 0); i--)
+        {
+            var t = Here.Tabs[i];
+            if (t != keep && !t.Pinned && t.Private == keep.Private && pages.GetValueOrDefault(t.Id)?.Downloads is not > 0)
+                yield return t;
+        }
+    }
+    void CloseRelatedTabs(BrowserTab keep, bool after)
+    {
+        // Remove from the end so that the original indexes survive Ctrl+Shift+T.
+        var others = RelatedTabs(keep, after).ToArray();
+        if (others.Length == 0) return;
+        if (others.Contains(Current)) Here.Select(keep);
+        foreach (var other in others) RemovePage(Here, other);
+        Rebuild();
     }
     void SpaceMenu(Button b)
     {
@@ -397,31 +458,50 @@ internal sealed partial class BrowserWindow
             }
             m.Items.Add(sub);
         }
-        m.Option("New regular tab    Ctrl+N", () => NewTab("", false), "\uE77B");
+        m.Option("New regular tab    Ctrl+N", () => NewTab("", false), "\uE710");
         m.Option("New private tab    Ctrl+Shift+N", () => NewTab("", true), "\uE72E");
-        m.Option("Open files    Ctrl+O", ChooseFiles, "\uE8E5");
-        m.Option("Downloads    Ctrl+J", () => ShowPanel("Downloads"), "\uE896");
-        m.Option("Profiles    Ctrl+Shift+M", ShowProfiles, "\uE77B");
-        m.Divider();
+        m.Option("Close tab    Ctrl+W", () => CloseTab(Current), "\uE711");
         Group("Tabs and layout", "\uE8A9", group =>
         {
-            group.Option("New tab    Ctrl+T", () => NewTab(), "\uE710");
-            group.Option("Reopen closed tab    Ctrl+Shift+T", Undo, "\uE7A7", closed.Count > 0);
-            group.Option("Search tabs    Ctrl+K", () => ShowAddress(true), "\uE721");
+            group.Option("Search tabs and tools    Ctrl+K", () => ShowAddress(true), "\uE721");
             group.Option(state.TopTabs ? "Vertical tabs" : "Horizontal tabs", () => { state.TopTabs = !state.TopTabs; Rebuild(); });
             group.Option("Spaces", () => DispatcherQueue.TryEnqueue(() => SpaceMenu(more)), "\uE8F1");
             group.Option("Split view", () => DispatcherQueue.TryEnqueue(SplitMenu), "\uE8A9");
             group.Option("Full screen    F11", ToggleFull, "\uE740");
+            group.Divider();
+            AddTabActions(group, Current);
         });
-        Group("Library", "\uE8D5", group =>
+        m.Divider();
+        m.Option("Open files    Ctrl+O", ChooseFiles, "\uE8E5");
+        m.Option("Downloads    Ctrl+J", ShowDownloads, "\uE896");
+        Group("Bookmarks", "\uE734", group =>
         {
-            group.Option("Bookmarks    Ctrl+Shift+B", () => ShowPanel("Bookmarks"), "\uE734");
-            group.Option("History    Ctrl+H", () => ShowPanel("History"), "\uE81C");
+            group.Option("Manage bookmarks    Ctrl+Shift+B", () => ShowPanel("Bookmarks"), "\uE8D5");
+            group.Option("Add a bookmark", () => BookmarkEditor(null), "\uE710");
+            if (!Current.IsBlank && !Current.Local)
+                group.Option(state.Bookmarks.Any(x => x.Url == Current.Url) ? "Remove bookmark    Ctrl+D" : "Bookmark page    Ctrl+D", ToggleBookmark, "\uE734");
+            group.Option("Bookmark regular tabs    Ctrl+Shift+D", BookmarkTabs, "\uE735", Here.Tabs.Any(CanBookmarkTab));
         });
-        if (!Current.IsBlank && !Current.Local)
+        m.Option("History    Ctrl+H", () => ShowPanel("History"), "\uE81C");
+        if (!Current.IsBlank)
         {
-            m.Option(state.Bookmarks.Any(x => x.Url == Current.Url) ? "Remove bookmark    Ctrl+D" : "Bookmark page    Ctrl+D", ToggleBookmark, "\uE734");
-            m.Option("Reading mode    Ctrl+Shift+R", () => ToggleReader(Current), "\uE736");
+            Group("Page tools", "\uE721", group =>
+            {
+                group.Option("Find on page    Ctrl+F", FindOnPage, "\uE721", CanFind);
+                group.Option("Zoom in    Ctrl++", () => ChangeZoom(1), "\uE8A3", CanZoom);
+                group.Option("Zoom out    Ctrl+−", () => ChangeZoom(-1), "\uE71F", CanZoom);
+                group.Option("Reset zoom  ·  " + ZoomLabel + "    Ctrl+0", () => ChangeZoom(0), null, CanZoom);
+                group.Option("Print    Ctrl+P", PrintPage, "\uE749", CanPrint);
+                if (!Current.Local)
+                {
+                    group.Option("Copy address    Ctrl+Shift+L", CopyAddress, "\uE8C8");
+                    group.Option("Reading mode    Ctrl+Shift+R", () => ToggleReader(Current), "\uE736");
+                }
+                group.Option("Home    Alt+Home", GoHome, "\uE80F");
+                group.Option("Reload or stop    Ctrl+R", Reload, "\uE72C");
+                group.Option("Back    Alt+Left", () => Travel(-1), "\uE72B", back.IsEnabled);
+                group.Option("Forward    Alt+Right", () => Travel(1), "\uE72A", forward.IsEnabled);
+            });
         }
         Group("Extensions", "\uEA18", group =>
         {
@@ -429,8 +509,10 @@ internal sealed partial class BrowserWindow
             group.Option("NoMusic    Ctrl+Alt+F", ShowNoMusic, "\uE767");
             group.Option("HaramBlur    Ctrl+Alt+B", ShowHaramBlur, "\uE890");
         });
+        m.Option("Profiles    Ctrl+Shift+M", ShowProfiles, "\uE77B");
         m.Option("iCloud Passwords    Ctrl+Shift+P", OpenPasswords, "\uE72E");
         m.Divider();
+        m.Option(Night ? "Switch to light mode    Ctrl+Shift+U" : "Switch to dark mode    Ctrl+Shift+U", ToggleAppearance, Night ? "\uE706" : "\uE708");
         m.Option("Settings    Ctrl+,", () => ShowPanel("Settings"), "\uE713");
         m.Option("Check for updates", OpenUpdates, "\uE895");
         return m;

@@ -100,7 +100,7 @@ public static class LocalFiles
             <!doctype html><html><head><meta charset="utf-8">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'; object-src 'none'; script-src 'none'">
             <meta name="referrer" content="no-referrer">
-            <style>body{margin:2em auto;padding:0 1.2em;max-width:74em;font:16px/1.6 system-ui;overflow-wrap:anywhere;color:#202124;background:white}pre{white-space:pre-wrap}img,table{max-width:100%}td,th{padding:.35em}</style>
+            <style>:root{color-scheme:light dark}body{margin:2em auto;padding:0 1.2em;max-width:74em;font:16px/1.6 system-ui;overflow-wrap:anywhere;color:CanvasText;background:Canvas}pre{white-space:pre-wrap}img,table{max-width:100%}td,th{padding:.35em}</style>
             """;
         var doc = new HtmlDocument { OptionMaxNestedChildNodes = 160 };
         doc.LoadHtml(source);

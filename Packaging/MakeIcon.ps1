@@ -33,6 +33,7 @@ foreach($n in $pixelSizes) {
     $images.Add($m.ToArray())
     $g.Dispose();$ring.Dispose();$sky.Dispose();$fill.Dispose();$shape.Dispose();$m.Dispose();$bmp.Dispose()
 }
+[IO.File]::WriteAllBytes((Join-Path $PSScriptRoot '../Sift/SiftMark.png'), $images[$pixelSizes.IndexOf(64)])
 $icon=Join-Path $PSScriptRoot '../Sift/Sift.ico'
 $out=[IO.BinaryWriter]::new([IO.File]::Create($icon))
 try {

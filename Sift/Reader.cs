@@ -7,6 +7,7 @@ internal sealed partial class BrowserWindow
     {
         if (p.Disposed || p.Tab.Local || !Navigation.Web(url))
             return;
+        if (p.Tab == Current) DismissFind();
         p.ReadCancel?.Cancel();
         p.ReadCancel?.Dispose();
         using var limit = new CancellationTokenSource();
@@ -59,6 +60,7 @@ internal sealed partial class BrowserWindow
     {
         if (!pages.TryGetValue(tab.Id, out var p) || tab.IsBlank || tab.Local)
             return;
+        DismissFind();
         Dismiss(false);
         if (p.TextMode)
         {
@@ -100,23 +102,43 @@ internal sealed partial class BrowserWindow
         }
         catch { Notify("No readable article was found on this page."); }
     }
+    sealed record ReadingSurface(List<TextBlock> Blocks, Action<int> Zoom, Border FindSlot);
     void ShowArticle(PageState page)
     {
         if (page.Article is not { } doc)
             return;
-        var root = GridOf(null, [Auto, Star()]);
+        if (localFind?.Page == page) DismissFind();
+        var root = GridOf(null, [Auto, Auto, Star()]);
         var toolbar = GridOf([Star(), Auto, Auto, Auto]);
         toolbar.Padding = new(14, 5, 14, 5);
         toolbar.Background = Tile;
         toolbar.Add(Text(page.TextMode ? "Text view" : "Reading mode", 12, Muted, true));
-        void Scale(double d)
+        var readable = new List<TextBlock>();
+        var scroll = Scroller(new StackPanel());
+        void Scale(int direction)
         {
-            page.Tab.Zoom = Math.Clamp(page.Tab.Zoom + d, 0.7, 1.8);
-            ShowArticle(page);
+            var fraction = scroll.ScrollableHeight > 0 ? scroll.VerticalOffset / scroll.ScrollableHeight : 0;
+            var previous = page.Tab.Zoom;
+            page.Tab.Zoom = ZoomStep(previous, direction);
+            var scale = page.Tab.Zoom / previous;
+            foreach (var text in readable)
+            {
+                text.FontSize *= scale;
+                if (text.LineHeight > 0) text.LineHeight *= scale;
+            }
+            if (fraction > 0) DispatcherQueue.TryEnqueue(() =>
+            {
+                if (scroll.IsLoaded)
+                {
+                    scroll.UpdateLayout();
+                    scroll.ChangeView(null, fraction * scroll.ScrollableHeight, null, true);
+                }
+            });
             Dirty();
         }
-        toolbar.Add(Tool("\uE738", "Smaller text", () => Scale(-0.1)), 1);
-        toolbar.Add(Tool("\uE710", "Larger text", () => Scale(.1)), 2);
+        root.Tag = new ReadingSurface(readable, Scale, root.Add(new Border(), 0, 1));
+        toolbar.Add(Tool("\uE738", "Smaller text", () => Scale(-1)), 1);
+        toolbar.Add(Tool("\uE710", "Larger text", () => Scale(1)), 2);
         toolbar.Add(Clickable(Text(page.TextMode ? "Full page" : "Done", 13, Accent, true), "Return to page", () => ToggleReader(page.Tab), 30), 3);
         root.Add(toolbar);
         var content = Stack(18);
@@ -130,12 +152,14 @@ internal sealed partial class BrowserWindow
         heading.FlowDirection = Rtl(doc.Title) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         heading.IsTextSelectionEnabled = true;
         content.Children.Add(heading);
+        readable.Add(heading);
         foreach (var item in doc.Items)
         {
             bool rtl = Rtl(item.Text);
             if (item.Link != null)
             {
                 var name = Prose(item.Text, 15.5 * page.Tab.Zoom, Accent);
+                readable.Add(name);
                 name.FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
                 var b = Clickable(name, item.Link, () => { FocusPane(page.Tab); _ = Navigate(page, item.Link); }, double.NaN);
                 b.MinHeight = 23;
@@ -162,8 +186,10 @@ internal sealed partial class BrowserWindow
             line.LineHeight = line.FontSize * (rtl ? 1.88 : 1.6);
             line.IsTextSelectionEnabled = true;
             content.Children.Add(line);
+            readable.Add(line);
         }
-        root.Add(Scroller(content), 0, 1);
+        scroll.Content = content;
+        root.Add(scroll, 0, 2);
         page.Content(root);
         Fade(root);
     }

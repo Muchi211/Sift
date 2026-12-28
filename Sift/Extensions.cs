@@ -50,6 +50,7 @@ internal sealed partial class BrowserWindow
         await control.EnsureCoreWebView2Async(env, Controller(env, false));
         lifetime.Token.ThrowIfCancellationRequested();
         var core = control.CoreWebView2 ?? throw problem ?? new InvalidOperationException("WebView2 could not start.");
+        ApplyWebTheme(core);
         core.Settings.IsWebMessageEnabled = false;
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsGeneralAutofillEnabled = false;

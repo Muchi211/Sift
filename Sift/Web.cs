@@ -27,6 +27,24 @@ internal sealed class PageState : IDisposable
     internal Article? Article;
     internal TextBox? Input;
     internal string Draft = "";
+    internal double WebZoom = 1;
+    string? siteUrl;
+    string siteHost = "";
+    internal string SiteHost
+    {
+        get
+        {
+            if (siteUrl != Tab.Url)
+            {
+                siteUrl = Tab.Url;
+                siteHost = Navigation.Host(siteUrl);
+            }
+            return siteHost;
+        }
+    }
+    internal Link? FirstBookmark, FirstVisit;
+    internal bool RecentChanged(Session state) => !ReferenceEquals(FirstBookmark, state.Bookmarks.FirstOrDefault()) ||
+        !ReferenceEquals(FirstVisit, state.History.FirstOrDefault());
     internal Stack<string> Back = new(), Forward = new();
     internal PageState(BrowserTab t, Brush background)
     {
@@ -105,6 +123,14 @@ internal sealed partial class BrowserWindow
         Exception? problem = null;
         view.CoreWebView2Initialized += (_, e) => problem = e.Exception;
         view.GotFocus += (_, _) => FocusPane(p.Tab);
+        // WebView2 may forward an accelerator directly instead of sending a
+        // XAML preview key event. Route only registered browser commands.
+        view.ProcessKeyboardAccelerators += (_, e) =>
+        {
+            if (!e.Handled && !p.Disposed && p.View == view && p.Tab == Current && overlay == null &&
+                e.Key != Key.Escape)
+                e.Handled = QueueShortcut(e.Key, e.Modifiers);
+        };
         p.Body.Children.Insert(0, view);
         await view.EnsureCoreWebView2Async(env, controller);
         if (p.Disposed || p.View != view)
@@ -136,7 +162,7 @@ internal sealed partial class BrowserWindow
             ObserveExtensions(core.Profile);
         }
         core.IsMuted = p.Tab.Muted;
-        ApplyTheme(p);
+        ApplyWebTheme(core);
         bool Live() => !quitting && !p.Disposed && p.View == view;
         core.NavigationStarting += (_, e) =>
         {
@@ -147,6 +173,7 @@ internal sealed partial class BrowserWindow
                     Notify("Only HTTP and HTTPS links can open here.");
                 return;
             }
+            if (Current == p.Tab) DismissFind();
             if (p.NavigationId != e.NavigationId)
             {
                 p.NavigationId = e.NavigationId;
@@ -181,7 +208,9 @@ internal sealed partial class BrowserWindow
         };
         core.DOMContentLoaded += (sender, e) =>
         {
-            if (Live() && p.NavigationId == e.NavigationId && Protects(p, Navigation.Host(core.Source)))
+            if (!Live() || p.NavigationId != e.NavigationId) return;
+            ApplyWebZoom(p);
+            if (Protects(p, Navigation.Host(core.Source)))
                 _ = HideSlots(p);
         };
         core.NavigationCompleted += (sender, e) =>
@@ -280,7 +309,7 @@ internal sealed partial class BrowserWindow
         {
             if (!Live() || !state.ShieldOn)
                 return;
-            string top = Navigation.Host(p.Tab.Url);
+            string top = p.SiteHost;
             if (!Protects(p, top) || !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var dest)
                 || !Shield.ShouldBlock(dest, top, state.YouTubeProtection))
                 return;
@@ -305,20 +334,6 @@ internal sealed partial class BrowserWindow
         }
         catch { Notify("The runtime could not apply tracking prevention."); }
     }
-    void ApplyTheme(PageState p)
-    {
-        try
-        {
-            if (p.Core != null)
-                p.Core.Profile.PreferredColorScheme = state.Theme switch
-                {
-                    "Dark" => CoreWebView2PreferredColorScheme.Dark,
-                    "Light" => CoreWebView2PreferredColorScheme.Light,
-                    _ => CoreWebView2PreferredColorScheme.Auto
-                };
-        }
-        catch { }
-    }
     void OpenFromPage(PageState page, string url)
     {
         var source = state.Spaces.FirstOrDefault(s => s.Tabs.Contains(page.Tab));
@@ -336,6 +351,7 @@ internal sealed partial class BrowserWindow
     {
         if (p.Disposed || p.Tab.Local || !Navigation.Web(url))
             return;
+        if (Current == p.Tab) DismissFind();
         if (!forceWeb && (p.TextMode || (state.TextFirst && p.Core == null && p.Failure == null)))
         {
             await ReadNetwork(p, url);
@@ -396,6 +412,7 @@ internal sealed partial class BrowserWindow
     }
     void Travel(int amount)
     {
+        DismissFind();
         Dismiss(false);
         if (!pages.TryGetValue(Current.Id, out var p))
             return;
@@ -419,6 +436,7 @@ internal sealed partial class BrowserWindow
     }
     void Reload()
     {
+        DismissFind();
         if (!pages.TryGetValue(Current.Id, out var p) || Current.IsBlank)
             return;
         if (p.Tab.Local)

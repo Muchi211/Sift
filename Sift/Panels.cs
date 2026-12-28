@@ -19,18 +19,62 @@ internal sealed partial class BrowserWindow
         if (type == "Settings")
         {
             Settings(content);
+            panel.Add(search, 0, 1);
+            // Search whole sections so a matching switch keeps its explanation.
+            string TextFor(DependencyObject element)
+            {
+                if (element is TextBlock label) return label.Text;
+                if (element is Panel group) return string.Join(" ", group.Children.Select(c => TextFor(c)));
+                if (element is ContentControl control && control.Content is DependencyObject child) return TextFor(child);
+                return AutomationProperties.GetName(element);
+            }
+            var sections = new List<(List<UIElement> Items, string Label)>();
+            foreach (var item in content.Children)
+            {
+                if (item is Border) continue;
+                if (sections.Count == 0 || item is TextBlock { FontSize: 14, TextWrapping: TextWrapping.NoWrap })
+                    sections.Add(([], ""));
+                var section = sections[^1];
+                section.Items.Add(item);
+                sections[^1] = (section.Items, section.Label + " " + TextFor(item));
+            }
+            var empty = Prose("No matching settings");
+            empty.Visible(false);
+            content.Children.Add(empty);
+            search.TextChanged += (_, _) =>
+            {
+                var query = search.Text.Trim();
+                bool found = false;
+                foreach (var section in sections)
+                {
+                    bool match = query.Length == 0 || section.Label.Contains(query, StringComparison.OrdinalIgnoreCase);
+                    foreach (var element in section.Items) element.Visible(match);
+                    found |= match;
+                }
+                foreach (var divider in content.Children.OfType<Border>()) divider.Visible(query.Length == 0);
+                empty.Visible(!found);
+                scroll.ChangeView(null, 0, null, true);
+            };
             Pop(type, panel, x);
             return;
         }
         if (type == "Shortcuts")
         {
+            panel.Add(search, 0, 1);
             foreach (var action in keys)
             {
                 var line = GridOf([Star(), Auto]);
                 line.Add(Text(action.Action, 13));
                 line.Add(Text(action.Keys, 12, Muted, true), 1);
+                line.Tag = action.Action + " " + action.Keys;
                 content.Children.Add(line);
             }
+            search.TextChanged += (_, _) =>
+            {
+                foreach (var line in content.Children.OfType<Grid>())
+                    line.Visible(((string)line.Tag).Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+                scroll.ChangeView(null, 0, null, true);
+            };
             Pop(type, panel, x);
             return;
         }
@@ -42,13 +86,17 @@ internal sealed partial class BrowserWindow
             content.Children.Clear();
             bool Match(string s) => s.Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase);
             var collection = history ? state.History : state.Bookmarks;
+            if (!history)
+                content.Children.Add(RowLink("\uE710", "Add a bookmark", "", () => BookmarkEditor(null)));
+            else if (!state.Remember)
+                content.Children.Add(RowLink("\uE713", "History is off", "Settings", () => ShowPanel("Settings")));
             var links = collection.Where(l => Match(l.Title) || Match(l.Url)).ToList();
             if (links.Count == 0)
                 content.Children.Add(Prose(search.Text != "" ? "No matches" : history ?
                 state.Remember ? "Pages from regular tabs will appear here." : "History is off in this profile. Private tabs are never added." : "Press Ctrl+D on a page to bookmark it."));
             foreach (var l in links.Take(take))
             {
-                var row = GridOf([Star(), Auto]);
+                var row = GridOf([Star(), Auto, Auto]);
                 var body = GridOf([Px(24), Star()]);
                 body.Add(Monogram(l.Title, 21));
                 var desc = body.Add(Stack(2), 1);
@@ -64,10 +112,13 @@ internal sealed partial class BrowserWindow
                     e.Handled = true;
                     var m = new MenuFlyout();
                     m.Option("Open in new tab", () => NewTab(l.Url, Current.Private));
+                    m.Option("Open in private tab", () => NewTab(l.Url, true), "\uE72E");
+                    if (!history) m.Option("Edit bookmark", () => BookmarkEditor(l), "\uE70F");
                     m.Option("Copy address", () => CopyText(l.Url));
                     m.ShowMenu(open);
                 };
-                row.Add(Tool("\uE711", "Remove " + l.Title, () => { collection.Remove(l); Save(true); List(); RefreshBlanks(); RenderBar(); }, 26, 11), 1);
+                if (!history) row.Add(Tool("\uE70F", "Edit " + l.Title, () => BookmarkEditor(l), 28, 13), 1);
+                row.Add(Tool("\uE711", "Remove " + l.Title, () => { collection.Remove(l); Save(true); List(); RefreshBlanks(); RenderBar(); }, 26, 11), 2);
                 content.Children.Add(row);
             }
             if (links.Count > take)
@@ -120,22 +171,19 @@ internal sealed partial class BrowserWindow
             toggle.Toggled += (_, _) => { update(toggle.IsOn); Dirty(); };
             content.Children.Add(row);
         }
+        Group("Appearance");
+        content.Children.Add(AppearanceOptions());
+        Pick("Tab position", ["Left", "Top"], state.TopTabs ? "Top" : "Left", v => { state.TopTabs = v == "Top"; RenderTabs(); LayoutPages(); });
+        Switch("Reduce animations", state.ReduceMotion, v => state.ReduceMotion = v);
+        Switch("Show shortcuts on new tabs", state.ShowRecent, v => { state.ShowRecent = v; RefreshBlanks(); });
         Group("General");
         content.Children.Add(RowLink("\uE77B", "Profiles", Navigation.Clean(Profile.Name, 12), ShowProfiles));
         content.Children.Add(RowLink("\uE895", "Check for updates", InstalledVersion.ToString(), OpenUpdates));
         content.Children.Add(RowLink("\uE774", "Connection check", "", ConnectionPanel));
+        content.Children.Add(RowLink("\uE80F", "Home page", state.HomePage.Length == 0 ? "New tab" : Navigation.Clean(Navigation.Authority(state.HomePage), 18), HomeEditor));
         Pick("Search engine", Navigation.Engines.Keys.ToArray(), state.Engine, v => { state.Engine = v; RefreshBlanks(); });
         Switch("Open new tabs in text view", state.TextFirst, v => { state.TextFirst = v; RefreshBlanks(); });
         content.Children.Add(Prose("Text view requests public text and links without scripts, sign-ins or video. It uses DuckDuckGo Lite for DuckDuckGo searches. Some sites need full pages.", 12));
-        Pick("Appearance", ["System", "Light", "Dark"], state.Theme, v =>
-        {
-            state.Theme = v;
-            root.RequestedTheme = v == "Light" ? ElementTheme.Light : v == "Dark" ? ElementTheme.Dark : ElementTheme.Default;
-            DispatcherQueue.TryEnqueue(() => { Paint(); if (overlay == "Settings") ShowPanel("Settings"); });
-        });
-        Pick("Tab position", ["Left", "Top"], state.TopTabs ? "Top" : "Left", v => { state.TopTabs = v == "Top"; RenderTabs(); LayoutPages(); });
-        Switch("Reduce animations", state.ReduceMotion, v => state.ReduceMotion = v);
-        Switch("Show shortcuts on new tabs", state.ShowRecent, v => { state.ShowRecent = v; RefreshBlanks(); });
         Group("Tabs");
         if (!state.PrivateByDefault)
             Switch("Reopen regular tabs at startup", state.Restore, v =>
@@ -177,7 +225,7 @@ internal sealed partial class BrowserWindow
             Notify(v ? "New tabs will be private. Existing tabs stay as they are." : "New tabs will use this profile's normal sign-ins.");
         });
         content.Children.Add(Prose("Regular tabs remember website sign-ins in this profile. Sites can expire their own sessions. Ctrl+Shift+N opens a private tab. Bookmarks, pins and downloads stay on this PC.", 12));
-        content.Children.Add(RowLink("\uE74D", "Clear browsing data", "", DataPanel));
+        content.Children.Add(RowLink("\uE74D", "Clear browsing data", "Ctrl+Shift+Del", DataPanel));
         Switch("Strict tracking prevention", state.StrictTracking, v =>
         {
             state.StrictTracking = v;
@@ -200,7 +248,7 @@ internal sealed partial class BrowserWindow
         Group("Sift for Windows");
         content.Children.Add(RowLink("\uE765", "Keyboard shortcuts", "", () => ShowPanel("Shortcuts")));
         content.Children.Add(RowLink("\uE946", "Privacy and licenses", "", ShowNotices));
-        content.Children.Add(Prose("Preview 0.3   ·   Independent Windows adaptation of Search by Office Commun. Built with WinUI 3 and Microsoft Edge WebView2.", 12));
+        content.Children.Add(Prose($"Preview {InstalledVersion}   ·   Independent Windows adaptation of Search by Office Commun. Built with WinUI 3 and Microsoft Edge WebView2.", 12));
         content.Children.Add(Prose("Sessions and preferences stay in your Windows profile. Sift has no analytics or cloud sync. The embedded browser and websites have their own data policies.", 12));
         if (pages.GetValueOrDefault(Current.Id)?.Core is { } c)
             content.Children.Add(Prose("WebView2 " + c.Environment.BrowserVersionString, 12));

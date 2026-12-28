@@ -88,6 +88,15 @@ try
         existing.ChangedToRegular && !existing.PrivateByDefault && existing.Engine == "Bing" && !existing.Remember && !existing.Restore);
     existing.PrivateByDefault = true;
     profileStore.Save(existing);
+    profileStore.Save(existing);
+    Check("Repeated identical session does not rotate the backup", File.ReadAllText(Path.Combine(migrationDir, "session.json.bak")).Contains("Bing") &&
+        !File.ReadAllText(Path.Combine(migrationDir, "session.json.bak")).Contains("ProfileDefaultsVersion"));
+    existing.HomePage = "https://example.com/";
+    profileStore.Save(existing);
+    Check("Changed Home page persists", profileStore.Load().HomePage == existing.HomePage);
+    existing.HomePage = "file:///private.txt";
+    existing.Normalize();
+    Check("Home page rejects local paths", existing.HomePage == "");
     var afterRestart = profileStore.Load();
     Check("Later explicit private default survives relaunch", afterRestart.PrivateByDefault && !afterRestart.ChangedToRegular);
     var privacy = new Session();

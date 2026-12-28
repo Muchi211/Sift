@@ -21,7 +21,8 @@ internal static class Design
     public static readonly GridLength Auto = GridLength.Auto;
     public static GridLength Star(double n = 1) => new(n, GridUnitType.Star);
     public static GridLength Px(double n) => new(n);
-    public static SolidColorBrush Brush(uint rgb, byte alpha = 255) => new(Color.FromArgb(alpha, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+    public static Color Rgb(uint rgb, byte alpha = 255) => Color.FromArgb(alpha, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+    public static SolidColorBrush Brush(uint rgb, byte alpha = 255) => new(Rgb(rgb, alpha));
     public static SolidColorBrush Clear => Brush(0, 0);
     public static readonly uint[] Tints = [0x537cce, 0x25967d, 0xc48240, 0x996ec8, 0xc85d74, 0x6a7889];
     public static T Add<T>(this Grid parent, T child, int col = 0, int row = 0, int span = 1) where T : FrameworkElement
@@ -89,17 +90,29 @@ internal static class Design
 internal sealed partial class BrowserWindow
 {
     bool Night;
-    // Palette, wash, hover and hairline follow the neutral pairs in Design.swift.
-    SolidColorBrush Ground => Brush(Night ? 0x1c1c1cu : 0xffffffu);
-    SolidColorBrush Ink => Brush(Night ? 0xedededu : 0x171717u);
-    SolidColorBrush Muted => Brush(Night ? 0xaeaeaeu : 0x66666au);
-    SolidColorBrush Faint => Brush(Night ? 0x88888eu : 0x79797fu);
-    SolidColorBrush Line => Brush(Night ? 0x333333u : 0xe8e8e8u);
-    SolidColorBrush Wash => Brush(Night ? 0x2d2d2du : 0xefefefu);
-    SolidColorBrush Tile => Brush(Night ? 0x262626u : 0xf6f6f6u);
-    SolidColorBrush Accent => Brush(Night ? 0x91b6ffu : 0x305dbdu);
-    SolidColorBrush Good => Brush(Night ? 0x56d49cu : 0x187853u);
-    SolidColorBrush Warning => Brush(Night ? 0xfbb873u : 0xb45309u);
+    // Keep each window's brushes alive. Recolor open panels, input fields and
+    // reader pages in place so switching themes preserves focus and scroll offsets.
+    readonly SolidColorBrush Ground = new(), Ink = new(), Muted = new(), Faint = new(),
+        Line = new(), FocusLine = new(), Wash = new(), Tile = new(), Accent = new(),
+        Good = new(), Warning = new(), MonogramFill = new(), SideFill = new(), ActiveTab = new();
+    void UpdatePalette()
+    {
+        Night = root.ActualTheme == ElementTheme.Dark;
+        Ground.Color = Rgb(Night ? 0x1d1e21u : 0xffffffu);
+        SideFill.Color = Rgb(Night ? 0x191a1du : 0xf8f9fbu);
+        ActiveTab.Color = Rgb(Night ? 0x303641u : 0xe6ebf5u);
+        Ink.Color = Rgb(Night ? 0xedededu : 0x171717u);
+        Muted.Color = Rgb(Night ? 0xaeaeaeu : 0x66666au);
+        Faint.Color = Rgb(Night ? 0x95959bu : 0x717177u);
+        Line.Color = Rgb(Night ? 0x383838u : 0xe8e8e8u);
+        FocusLine.Color = Rgb(Night ? 0x656565u : 0xc8c8c8u);
+        Wash.Color = Rgb(Night ? 0x303135u : 0xeff1f5u);
+        Tile.Color = Rgb(Night ? 0x26282du : 0xf4f5f7u);
+        Accent.Color = Rgb(Night ? 0x91b6ffu : 0x305dbdu);
+        Good.Color = Rgb(Night ? 0x56d49cu : 0x187853u);
+        Warning.Color = Rgb(Night ? 0xfbb873u : 0xb45309u);
+        MonogramFill.Color = Rgb(Night ? 0x39393cu : 0xe8e8eau);
+    }
     TextBlock Text(string value, double size = 13, Brush? ink = null, bool semibold = false) => new()
     {
         Text = value,
@@ -127,8 +140,8 @@ internal sealed partial class BrowserWindow
     };
     void Name(FrameworkElement element, string label, bool tooltip = true)
     {
-        AutomationProperties.SetName(element, label);
-        if (tooltip)
+        if (AutomationProperties.GetName(element) != label) AutomationProperties.SetName(element, label);
+        if (tooltip && ToolTipService.GetToolTip(element) as string != label)
             ToolTipService.SetToolTip(element, label);
     }
     Button Clickable(object body, string label, Action click, double height = 34, bool tip = true)

@@ -1,6 +1,6 @@
 # Sift for Windows
 
-Sift 0.3.0 is an independent Windows browser preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. [Download the latest release](https://github.com/Muchi211/Sift/releases/latest). No account is needed.
+Sift 0.4.0 is an independent Windows browser preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. [Download the latest release](https://github.com/Muchi211/Sift/releases/latest). No account is needed.
 
 The setup ZIP contains the per-user Windows installer. Close Sift, extract the files, run the MSI and open Sift from Start. The portable version runs from its own extracted folder. Windows binaries are unsigned. The app separately verifies its update packages.
 
@@ -12,7 +12,13 @@ Read [Start-here.txt](Start-here.txt) for the controls, storage locations and cu
 
 ## The Windows interface
 
-The initial view contains a single field and vertical tabs. Use Ctrl+L for an address, Ctrl+S to fold the sidebar and Ctrl+, for settings. The icon inside the new-tab field opens search and text choices. The three-dot menu groups less frequent tools. Motion follows the light timings in Search's Design.swift, including 140 ms sidebar turns, 160 ms panel entries and a 3% press response. The Windows animation setting and Sift's Reduce animations preference can disable these effects. The browser reuses unchanged tab rows and blank fields, initializes full pages on demand and loads the block list on a worker thread.
+Press **Ctrl+K** to search tabs and tools. Type `dark`, `bookmarks` or `updates` to jump to a control. The new-tab field searches the web and shows matching bookmarks or history locally. The icon in the field opens search and text-view options. Use **Ctrl+L** for the address, **Ctrl+S** to fold the sidebar and **Ctrl+,** for Settings.
+
+- **Appearance.** Use the moon or sun in the toolbar, press **Ctrl+Shift+U**, or choose Light, Dark or System at the top of Settings. The choice is per profile. Compatible sites receive the preference. Some websites use their own colors.
+- **Tabs.** Use the visible ×, middle-click, **Ctrl+W** or **Ctrl+F4** to close a tab. **Ctrl+Shift+T** reopens a regular website. Right-click a tab for pinning, duplication and bulk close actions. Bulk close keeps pinned tabs, tabs in the other browsing mode and tabs with active website downloads. **Ctrl+T** keeps private tabs private. **Ctrl+N** always opens a regular tab.
+- **Navigation.** The Home button and **Alt+Home** use the page selected in Settings. The default opens a blank tab. Right-click the address for copy or paste and go. **Ctrl+Shift+L** copies the page address. The star toggles a bookmark. **Ctrl+Shift+D** bookmarks the regular web tabs in this Space.
+- **Page tools.** Use **Ctrl+F** to find text, **F3** and **Shift+F3** to move between matches, **Ctrl+P** for web print preview, and **Ctrl+plus**, **Ctrl+minus** or **Ctrl+0** for zoom. Full-page keyboard zoom adjusts document scale independently of WebView2's native wheel zoom. Reader and text-file search works locally. PDFs and images have dedicated zoom controls.
+- **Performance.** Sift reuses toolbar elements, tab controls, color brushes and the current single-pane layout. The app skips unchanged session writes and reuses the active site's hostname during request filtering. Animations follow Windows preferences and the Reduce animations switch. The WebView2 engine starts on demand.
 
 **Ctrl+Alt+B** opens HaramBlur. It uses the original project's 0.2.6 sources from [this revision](https://github.com/alganzory/HaramBlur/tree/f47000ef21d2c067e0c0290e96c14968b56d459c). The locally built content script is accompanied by its complete source and build instructions in [AddOns/HaramBlur](AddOns/HaramBlur/BUILD.txt). Sift checks the remaining runtime files on download before requesting registration in the regular profile. Chrome offscreen APIs and the settings popup might be unavailable. The optional Sift media cover affects common images and videos including private tabs. It is a CSS control with no automatic identification.
 

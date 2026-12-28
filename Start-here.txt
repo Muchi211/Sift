@@ -1,5 +1,5 @@
 Sift for Windows
-Public preview 0.3.0  |  x64  |  28 December 2026
+Public preview 0.4.0  |  x64  |  28 December 2026
 
 Start
 
@@ -10,6 +10,16 @@ If Sift is already installed, close all Sift windows and run the new MSI. This b
 For the portable build, extract the entire ZIP to a folder and open Sift.exe. Keep the neighboring files together. For the setup build, open the included MSI to install for the current Windows user. You only need one build. Both are unsigned. If Windows blocks the preview, keep your security settings in place.
 
 The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or use your Windows account to sign you into websites.
+
+What changed in 0.4.0
+
+Use the moon or sun button in the toolbar for dark or light mode. Ctrl+Shift+U does the same. Settings > Appearance also lets you follow Windows. Some websites have their own appearance setting. Type a feature name in Settings or press Ctrl+K to search tabs and browser tools.
+
+Click × on a tab, middle-click it or use Ctrl+W. Right-click to duplicate, pin or close other tabs. Bulk close keeps pinned tabs, the other browsing mode and tabs with active website downloads. Ctrl+Shift+T reopens the most recently closed regular website. Closing the last page leaves a new tab. Closing that blank tab can close the window.
+
+The Home button opens a fresh tab or your chosen page from Settings > Home page. Right-click a website address to copy it or paste another address. Click the star to bookmark the page. Open Bookmarks to add, edit or remove entries. Ctrl+Shift+D saves regular website tabs from this Space.
+
+Use the three-dot menu > Page tools for Find, Zoom and Print. Find also works in text view and plain text files. Use Ctrl+P to print a full webpage or an HTML preview. Keyboard zoom on websites changes document scale and works separately from the web engine's mouse wheel zoom. Exit full screen with F11 or move the pointer to the top center and click the exit button.
 
 Local files
 
@@ -33,7 +43,7 @@ If you have already downloaded the original signed setup ZIP, use Choose update 
 
 The first upgrade from 0.1.0 requires the MSI once. In 0.2.0 or 0.2.1, select Check for updates > Check GitHub. Keep the download tab open and selected. Choose Download Sift, then Close Sift and install. Reopen Sift from Start once Setup finishes.
 
-Features introduced in 0.2.0
+Search and browser tools
 
 New tabs open with one search field. Select the icon inside the search field for search and text options. Google is the default for new profiles. Existing profiles switch to Google once. Dark mode remains available in Settings along with Reduce animations. Use Ctrl+S to fold or expand the sidebar and Ctrl+L to see the full address.
 
@@ -76,7 +86,21 @@ Ctrl+Alt+B  HaramBlur and media cover
 Ctrl+Shift+P  Open iCloud Passwords
 Ctrl+O      Open files
 Ctrl+L      Address or search
-Ctrl+K      Find an open tab
+Ctrl+K      Find a tab or tool
+Ctrl+T      New tab, staying private in a private tab
+Ctrl+N      Regular tab
+Ctrl+Shift+N  Private tab
+Ctrl+Shift+T  Reopen closed website
+Ctrl+Shift+K  Duplicate tab
+Ctrl+Shift+L  Copy address
+Ctrl+Shift+U  Toggle light and dark modes
+Ctrl+Shift+Delete  Clear browsing data options
+Ctrl+F      Find on page
+F3          Next match
+Shift+F3    Previous match
+Ctrl+P      Print webpage
+Ctrl++ / Ctrl+- / Ctrl+0   Zoom in, out or reset
+Alt+Home    Home
 Ctrl+Alt+N  Split the current Space
 Ctrl+S      Toggle sidebar
 Ctrl+D      Bookmark

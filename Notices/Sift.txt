@@ -1,4 +1,4 @@
-Sift for Windows 0.3.0
+Sift for Windows 0.4.0
 Public preview • December 2026
 
 Sift is an independent Windows adaptation of Search by Office Commun. The name and icon in this preview are separate from the original app. Office Commun, Microsoft and the uBlock Origin contributors have not endorsed this preview.

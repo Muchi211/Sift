@@ -26,6 +26,16 @@ internal sealed partial class BrowserWindow
             while (!ready() && DateTime.UtcNow < deadline)
                 await Task.Delay(100);
         }
+        async Task<bool> InvokeAppearance(Button? button, string expected)
+        {
+            if (button is not { IsLoaded: true, ActualWidth: > 0, Visibility: Visibility.Visible } ||
+                Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(button)
+                    is not Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer peer)
+                return false;
+            peer.Invoke();
+            await Until(() => state.Theme == expected && (expected == "System" || Night == (expected == "Dark")), 2);
+            return state.Theme == expected && root.RequestedTheme == WindowTheme(expected);
+        }
         try
         {
             Verify("Microsoft component terms are bundled for offline review", App.ComponentTerms().Length > 10000);
@@ -48,6 +58,18 @@ internal sealed partial class BrowserWindow
             Select(Here.Tabs[0]);
             Select(testPrivate);
             Verify("Blank input and tab rows reused", pages[testPrivate.Id].Input == originalInput && cells.First().Hit == initialCell);
+            if (originalInput != null)
+            {
+                originalInput.Text = "unfinished search";
+                originalInput.Select(0, 4);
+                Verify("Toolbar switches to dark mode without replacing the search draft",
+                    await InvokeAppearance(appearanceToggle, "Dark") && Night && Ground.Color.R < 55 &&
+                    pages[testPrivate.Id].Input == originalInput && originalInput.Text == "unfinished search" &&
+                    originalInput.SelectionLength == 4);
+                Verify("Toolbar restores light mode", await InvokeAppearance(appearanceToggle, "Light") &&
+                    !Night && Ground.Color.R == 255);
+                originalInput.Text = "";
+            }
             var menu = BrowserMenu();
             Verify("Browser menu groups tools and includes updates", menu.Items.OfType<MenuFlyoutSubItem>().Any(s => s.Text == "Extensions" && s.Items.Count == 3) && menu.Items.OfType<MenuFlyoutItem>().Any(i => i.Text == "Check for updates"));
             NewTab("", false);
@@ -56,6 +78,9 @@ internal sealed partial class BrowserWindow
             CloseTab(testPrivate);
             state.PrivateByDefault = false;
             await Capture("new");
+            await TabTests(Verify);
+            await WorkbenchTests(Verify);
+            await PageToolTests(Verify);
             await FileTests(Verify);
             var initial = Current;
             var web = pages[initial.Id];
@@ -150,7 +175,7 @@ internal sealed partial class BrowserWindow
             Save();
             Verify("Private tab omitted", !File.ReadAllText(Path.Combine(Profiles.DirectoryFor(profileId), "session.json")).Contains("Never on disk"));
             CloseTab(secret);
-            Verify("Private tab omitted from undo", !closed.Contains(secret));
+            Verify("Private tab omitted from undo", !closed.Any(x => x.Tab == secret));
             Select(other);
             state.TopTabs = true;
             Rebuild();
@@ -163,7 +188,7 @@ internal sealed partial class BrowserWindow
             state.TopTabs = false;
             state.Folded = true;
             Rebuild();
-            Verify("Collapsed sidebar", Folded && side.Width == 54);
+            Verify("Collapsed sidebar", Folded && side.Width == 74);
             state.Folded = false;
             var s = new Space { Name = "Study", Tint = 1 };
             s.Normalize();
@@ -177,13 +202,24 @@ internal sealed partial class BrowserWindow
                 await Task.Delay(180);
                 Verify(type + " panel opens", overlay == type && sheet.Child != null && sheet.ActualHeight > 50);
                 if (type == "Settings")
+                {
                     await Capture("settings");
+                    var options = appearanceChoices;
+                    var settings = sheet.Child;
+                    var currentSurface = second.Surface.Child;
+                    Button? Choice(string value) => options?.Children.OfType<Button>().FirstOrDefault(b => b.Tag as string == value);
+                    Verify("System appearance follows Windows", await InvokeAppearance(Choice("System"), "System"));
+                    Save();
+                    Verify("System theme survives session reload", store.Load().Theme == "System");
+                    Verify("Light mode is selectable from Settings", await InvokeAppearance(Choice("Light"), "Light") && !Night);
+                    Verify("Dark mode recolors Settings, toolbar and reader in place", await InvokeAppearance(Choice("Dark"), "Dark") &&
+                        Night && sheet.Child == settings && settings != null && sheet.Background is SolidColorBrush panelColor &&
+                        panelColor.Color.R < 55 && head.Background is SolidColorBrush headColor && headColor.Color.R < 55 &&
+                        second.Surface.Child == currentSurface && Ink.Color.R > 215 && appearanceChoices == options);
+                    await Capture("settings-dark");
+                }
                 Dismiss();
             }
-            state.Theme = "Dark";
-            root.RequestedTheme = ElementTheme.Dark;
-            await Task.Delay(350);
-            Paint();
             Verify("Dark palette", Night);
             await Capture("night");
             ShowExtensions();
@@ -307,12 +343,12 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 3, 0));
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 4, 0));
             {
                 var originalTab = Current;
                 NoteRelease(InstalledVersion);
                 Verify("Release check identifies the installed version", githubVersion == InstalledVersion && updateNote.Contains("up to date"));
-                NoteRelease(new Version(0, 3, 1));
+                NoteRelease(new Version(0, 4, 1));
                 ShowUpdates();
                 Verify("Public release offered without navigating a tab", githubVersion > InstalledVersion && overlay == "Updates" && readyVersion == null && Current == originalTab);
                 pendingVersion = githubVersion;
@@ -333,7 +369,7 @@ internal sealed partial class BrowserWindow
                     Dismiss();
                     await VerifyPackage(args[at + 1], InstalledVersion);
                     Verify("Verified background ZIP leaves current tab in place", overlay == null && readyVersion == null && updateNote.Contains("already have"));
-                    await VerifyPackage(args[at + 1], new Version(0, 3, 1));
+                    await VerifyPackage(args[at + 1], new Version(0, 4, 1));
                     Verify("Reject ZIP version different from selected release", readyVersion == null && updateNote.Contains("could not be verified"));
                 }
             }

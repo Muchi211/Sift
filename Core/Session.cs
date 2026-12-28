@@ -197,6 +197,7 @@ public sealed class Session
         PrivateByDefault = false;
         ProfileDefaultsVersion = 1;
     }
+    public string HomePage { get; set; } = "";
     public bool AskDownloadFolder { get; set; }
     public bool TextFirst
     {
@@ -234,6 +235,7 @@ public sealed class Session
             s.Normalize();
         }
         ProfileDefaultsVersion = Math.Max(ProfileDefaultsVersion, 1);
+        if (!Navigation.Web(HomePage)) HomePage = "";
         // Apply the requested Google preference once, then respect future edits.
         if (SearchPreferencesVersion < 2 && Theme == "System")
             Theme = "Light";
@@ -319,6 +321,8 @@ public sealed class Session
 public sealed class SessionStore(string root)
 {
     readonly string file = Path.Combine(root, "session.json");
+    byte[]? savedDigest;
+    DateTime savedAt;
     public bool Recovered
     {
         get; private set;
@@ -344,15 +348,24 @@ public sealed class SessionStore(string root)
     }
     public void Save(Session state, bool clearBackup = false)
     {
+        // With history and restore off, many navigation and selection events have
+        // identical snapshots. Skip those disk writes without keeping another
+        // copy of the user's session. Always perform explicit clears and repairs.
+        var payload = state.Snapshot();
+        var digest = System.Security.Cryptography.SHA256.HashData(payload);
+        if (!clearBackup && !Recovered && savedDigest != null && digest.AsSpan().SequenceEqual(savedDigest) &&
+            File.Exists(file) && File.GetLastWriteTimeUtc(file) == savedAt) return;
         Directory.CreateDirectory(root);
         string tmp = file + ".new";
-        File.WriteAllBytes(tmp, state.Snapshot());
+        File.WriteAllBytes(tmp, payload);
         if (File.Exists(file) && !Recovered && !clearBackup)
             File.Replace(tmp, file, file + ".bak");
         else
             File.Move(tmp, file, true);
         if (clearBackup || Recovered)
             File.Copy(file, file + ".bak", true);
+        savedAt = File.GetLastWriteTimeUtc(file);
+        savedDigest = digest;
         Recovered = false;
     }
 }

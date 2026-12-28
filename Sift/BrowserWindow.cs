@@ -16,18 +16,18 @@ internal sealed partial class BrowserWindow : Window
     Space Here => state.Here;
     new BrowserTab Current => Here.Current;
     readonly Grid root = GridOf(), layout = GridOf([Auto, Star()], [Auto, Auto, Star()]);
-    readonly Grid stage = GridOf(), head = GridOf([Auto, Auto, Auto, Auto, Star(), Auto, Auto, Auto, Auto]);
+    readonly Grid stage = GridOf(), head = GridOf([Auto, Auto, Auto, Auto, Auto, Star(), Auto, Auto, Auto, Auto, Auto, Auto]);
     readonly Grid side = GridOf([Star(), Px(4)], [Auto, Star(), Auto]);
     readonly Border strip = new(), shade = new(), sheet = new(), toast = new();
     readonly Border drag = new() { Background = Clear };
     readonly ProgressBar progress = new() { Height = 2, IsIndeterminate = true, VerticalAlignment = V.Bottom, IsHitTestVisible = false };
-    readonly Button back, forward, refresh, location, shield, more, layoutToggle, downloadButton;
+    readonly Button back, forward, refresh, location, shield, more, layoutToggle, downloadButton, bookmarkButton, homeButton, appearanceToggle;
     readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     readonly DispatcherTimer idle = new() { Interval = TimeSpan.FromSeconds(20) };
     readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
-    readonly DispatcherTimer redraw = new() { Interval = TimeSpan.FromMilliseconds(90) };
+    readonly DispatcherTimer redraw = new() { Interval = TimeSpan.FromMilliseconds(48) };
     readonly Dictionary<Guid, PageState> pages = [];
-    readonly List<BrowserTab> closed = [];
+    readonly List<(BrowserTab Tab, int Index)> closed = [];
     readonly List<Thumb> dividers = [];
     readonly ScrollViewer tabsScroll = Scroller(new StackPanel());
     readonly ScrollViewer acrossScroll = Scroller(new StackPanel(), true);
@@ -75,27 +75,30 @@ internal sealed partial class BrowserWindow : Window
             ExtendsContentIntoTitleBar = true;
         root.Add(layout);
         layout.Add(head, 0, 0, 2);
-        head.Height = 35;
+        head.Height = 42;
         head.Padding = new(7, 0, customBar ? 146 : 8, 0);
         head.BorderThickness = new(0);
         layoutToggle = head.Add(Tool("\uE700", "Toggle sidebar  Ctrl+S", ToggleLayout), 0);
         back = head.Add(Tool("\uE72B", "Back  Alt+Left", () => Travel(-1)), 1);
         forward = head.Add(Tool("\uE72A", "Forward  Alt+Right", () => Travel(1)), 2);
         refresh = head.Add(Tool("\uE72C", "Reload  Ctrl+R", Reload), 3);
-        var titleZone = head.Add(GridOf([Star(), Auto, Star()]), 4);
+        homeButton = head.Add(Tool("\uE80F", "Home  Alt+Home", GoHome), 4);
+        var titleZone = head.Add(GridOf([Star(), Auto, Star()]), 5);
         titleZone.Add(drag);
-        location = titleZone.Add(Clickable("", "Address  Ctrl+L", () => ShowAddress(), 30), 1);
-        location.MaxWidth = 460;
-        location.Margin = new(13, 0, 13, 0);
-        location.MinWidth = 95;
-        location.HorizontalAlignment = H.Center;
+        location = titleZone.Add(Clickable("", "Address  Ctrl+L", () => ShowAddress(), 31), 1);
+        location.CornerRadius = new(9);
+        location.Margin = new(6, 0, 6, 0);
         location.HorizontalContentAlignment = H.Stretch;
-        location.Padding = new(14, 0, 14, 0);
-        shield = head.Add(Tool("\uEA18", "Site protection", SiteMenu), 5);
-        downloadButton = head.Add(Tool("\uE896", "Downloads  Ctrl+J", () => ShowPanel("Downloads")), 6);
-        profileButton = head.Add(Tool("\uE77B", "Profiles", ShowProfiles), 7);
-        more = head.Add(Tool("\uE712", "More options", MainMenu), 8);
-        head.Add(progress, 0, 0, 9);
+        location.Padding = new(12, 0, 12, 0);
+        location.RightTapped += (_, e) => { e.Handled = true; AddressActions(); };
+        bookmarkButton = head.Add(Tool("\uE734", "Bookmark page  Ctrl+D", ToggleBookmark), 6);
+        shield = head.Add(Tool("\uEA18", "Site protection", SiteMenu), 7);
+        downloadButton = head.Add(Tool("\uE896", "Downloads  Ctrl+J", () => ShowPanel("Downloads")), 8);
+        appearanceToggle = head.Add(AppearanceButton(), 9);
+        profileButton = head.Add(Tool("\uE77B", "Profiles", ShowProfiles), 10);
+        more = head.Add(Tool("\uE712", "More options", MainMenu), 11);
+        head.Add(progress, 0, 0, 12);
+        SetupFullScreenExit();
         layout.Add(side, 0, 2);
         side.Add(spaceButton);
         tabsScroll.Content = tabColumn;
@@ -126,13 +129,8 @@ internal sealed partial class BrowserWindow : Window
         EnableFileDrops();
         if (customBar)
             SetTitleBar(drag);
-        root.RequestedTheme = state.Theme switch
-        {
-            "Dark" => ElementTheme.Dark,
-            "Light" => ElementTheme.Light,
-            _ => ElementTheme.Default
-        };
-        root.ActualThemeChanged += (_, _) => { if (ready) Paint(); };
+        root.RequestedTheme = WindowTheme(state.Theme);
+        root.ActualThemeChanged += (_, _) => { if (ready && !quitting) Paint(); };
         root.Loaded += RootLoaded;
         root.SizeChanged += (_, e) =>
         {
@@ -144,17 +142,25 @@ internal sealed partial class BrowserWindow : Window
                 RenderTabs();
                 LayoutPages();
             }
-            if (Math.Abs(lastWidth - e.NewSize.Width) > 25)
+            if (Math.Abs(lastWidth - e.NewSize.Width) >= 1)
             {
                 lastWidth = e.NewSize.Width;
                 ResizeBar();
+                if (pages.Count != 0) RenderBar();
             }
             if (overlay != null)
                 PlaceOverlay();
         };
+        AppWindow.Closing += (_, e) =>
+        {
+            if (quitting || closeConfirmed || !HasDownloads || launchingSetup) return;
+            e.Cancel = true;
+            DispatcherQueue.TryEnqueue(() => { if (!quitting) WarnOnClose(null); });
+        };
         Closed += (_, _) =>
         {
             quitting = true;
+            DismissFind();
             ReleaseDownloads();
             StopUpdateDownload();
             saveTimer.Stop();
@@ -203,14 +209,15 @@ internal sealed partial class BrowserWindow : Window
     }
     void Paint()
     {
-        Night = root.ActualTheme == ElementTheme.Dark;
+        UpdatePalette();
+        RefreshAppearance();
         root.Background = Ground;
         head.Background = Ground;
         head.BorderBrush = Line;
-        side.Background = Ground;
+        side.Background = SideFill;
         side.BorderBrush = Line;
         side.BorderThickness = new(0, 0, 1, 0);
-        strip.Background = Ground;
+        strip.Background = SideFill;
         strip.BorderBrush = Line;
         stage.Background = Line;
         shade.Background = Brush(0, Night ? (byte)102 : (byte)44);
@@ -223,20 +230,13 @@ internal sealed partial class BrowserWindow : Window
             bar.ButtonInactiveForegroundColor = Muted.Color;
             bar.ButtonHoverBackgroundColor = Wash.Color;
             bar.ButtonHoverForegroundColor = Ink.Color;
+            bar.ButtonPressedBackgroundColor = Line.Color;
+            bar.ButtonPressedForegroundColor = Ink.Color;
         }
         foreach (var p in pages.Values)
         {
-            p.Body.Background = Ground;
             if (p.Tab.Local)
                 p.File?.Repaint?.Invoke();
-            else if (p.Tab.IsBlank)
-                Blank(p);
-            else if (p.Article != null)
-                ShowArticle(p);
-            else if (p.Failure != null)
-                ShowProblem(p, p.Failure);
-            else
-                ApplyTheme(p);
         }
         ResizeBar();
         RenderTabs();
@@ -249,7 +249,10 @@ internal sealed partial class BrowserWindow : Window
     void ResizeBar()
     {
         head.Padding = new(7, 0, customBar ? Math.Max(144, AppWindow.TitleBar.RightInset / Math.Max(1, root.XamlRoot?.RasterizationScale ?? 1) + 5) : 8, 0);
-        location.MaxWidth = Math.Clamp(root.ActualWidth - 457, 100, 465);
+        var available = root.ActualWidth - head.Padding.Left - head.Padding.Right;
+        location.Width = Math.Clamp(available - 32 * (root.ActualWidth >= 720 ? 11 : root.ActualWidth >= 635 ? 9 : root.ActualWidth >= 520 ? 7 : 5) - 82, 52, 514);
+        appearanceToggle.Visible(root.ActualWidth >= 480);
+        homeButton.Visible(root.ActualWidth >= 720);
     }
     void RenderBar()
     {
@@ -261,7 +264,7 @@ internal sealed partial class BrowserWindow : Window
         UpdateProfileButton();
         bool has = !t.IsBlank, loading = p?.Loading == true;
         bool textView = p?.TextMode == true;
-        string host = Navigation.Host(t.Url);
+        string host = p?.SiteHost ?? "";
         bool protect = p != null && Protects(p, host) && !textView;
         void Set(Button b, string glyph, Brush? color = null)
         {
@@ -277,41 +280,54 @@ internal sealed partial class BrowserWindow : Window
         RefreshDownloadButton();
         bool goBack = textView ? p!.Back.Count > 0 : core?.CanGoBack == true;
         bool goForward = textView ? p!.Forward.Count > 0 : core?.CanGoForward == true;
-        back.Visible(has && goBack);
-        forward.Visible(has && goForward);
-        refresh.Visible(has);
-        location.Visible(has);
-        shield.Visible(has && !textView && !t.Local);
+        back.Visible(root.ActualWidth >= 365);
+        forward.Visible(root.ActualWidth >= 520);
+        back.IsEnabled = goBack;
+        forward.IsEnabled = goForward;
+        back.Opacity = goBack ? 1 : .4;
+        forward.Opacity = goForward ? 1 : .4;
+        refresh.Visible(has && root.ActualWidth >= 425);
+        location.Visible(has && root.ActualWidth >= 355);
+        shield.Visible(has && !textView && !t.Local && root.ActualWidth >= 600);
+        bookmarkButton.Visible(has && !t.Local && root.ActualWidth >= 565);
+        exitFull.Visible(full);
         progress.IsIndeterminate = loading;
         progress.Visible(loading);
-        if (!has)
-        {
-            location.Content = null;
-            Name(location, "Address  Ctrl+L");
-            return;
-        }
-        Set(back, "\uE72B");
-        Set(forward, "\uE72A");
-        Set(refresh, loading && !t.Local ? "\uE711" : "\uE72C");
+        Set(back, "\uE72B", Ink);
+        Set(forward, "\uE72A", Ink);
+        Set(homeButton, "\uE80F", Ink);
+        if (!has) return;
+        Set(refresh, loading && !t.Local ? "\uE711" : "\uE72C", Ink);
         Name(refresh, loading && !t.Local ? "Stop loading  Esc" : "Reload  Ctrl+R");
         Set(shield, "\uEA18", protect ? Good : Muted);
-        location.Background = Clear;
-        var info = GridOf([Auto, Star(), Auto]);
+        var marked = !t.Local && state.Bookmarks.Any(x => x.Url == t.Url);
+        Set(bookmarkButton, marked ? "\uE735" : "\uE734", marked ? Accent : Ink);
+        Name(bookmarkButton, marked ? "Remove bookmark  Ctrl+D" : "Bookmark page  Ctrl+D");
+        location.Background = Tile;
         bool insecure = t.Url.StartsWith("http:", StringComparison.OrdinalIgnoreCase);
-        info.Add(Icon(t.Local ? FileGlyph(t.LocalPath!) : insecure ? "\uE7BA" : t.Private ? "\uE72E" : textView ? "\uE736" : "\uE774", 12, insecure ? Warning : Muted));
+        if (addressTitle == null || addressIcon == null || privateLabel == null)
+        {
+            var info = GridOf([Auto, Star(), Auto]);
+            addressIcon = info.Add(Icon("", 13));
+            addressTitle = info.Add(Text("", 13), 1);
+            addressTitle.Margin = new(8, 0, 4, 0);
+            privateLabel = info.Add(Text("Private", 11, Muted, true), 2);
+            location.Content = info;
+        }
+        addressIcon.Glyph = t.Local ? FileGlyph(t.LocalPath!) : insecure ? "\uE7BA" : t.Private ? "\uE72E" : textView ? "\uE736" : "\uE774";
+        addressIcon.Foreground = insecure ? Warning : Muted;
         string caption = t.Local ? "Local file  ·  " + t.Label : Navigation.Authority(t.Url);
-        if (textView)
-            caption = "Text view  ·  " + caption;
-        if (insecure)
-            caption = "HTTP  ·  " + caption;
-        var captionText = info.Add(Text(caption, 12.5, Ink), 1);
-        captionText.Margin = new(7, 0, 7, 0);
-        if (t.Private)
-            info.Add(Text("Private", 11, Muted), 2);
-        location.Content = info;
+        if (textView) caption = "Text view  ·  " + caption;
+        if (insecure) caption = "HTTP  ·  " + caption;
+        addressTitle.Text = caption;
+        addressTitle.Foreground = Ink;
+        privateLabel.Visible(t.Private && location.Width > 180);
+        privateLabel.Foreground = Muted;
         Name(location, t.Local ? "Local file  ·  " + t.Label : t.Url);
         Name(shield, $"Site protection · {p?.Blocked ?? 0} blocked");
     }
+    FontIcon? addressIcon;
+    TextBlock? addressTitle, privateLabel;
     void Notify(string message)
     {
         if (quitting)
@@ -356,6 +372,7 @@ internal sealed partial class BrowserWindow : Window
     }
     void Rebuild()
     {
+        DismissFind();
         Dismiss(false);
         RenderTabs();
         LayoutPages();
@@ -370,7 +387,7 @@ internal sealed partial class BrowserWindow : Window
     {
         if (url != "" && !Navigation.Web(url))
             return;
-        Here.Add(url, priv ?? state.PrivateByDefault, focus);
+        Here.Add(url, priv ?? (state.PrivateByDefault || Current.Private), focus);
         if (focus)
         {
             Rebuild();
@@ -380,14 +397,35 @@ internal sealed partial class BrowserWindow : Window
         else
             Changed();
     }
-    void CloseTab(BrowserTab tab)
+    void CloseTab(BrowserTab tab, bool confirmed = false)
     {
+        if (quitting) return;
         var g = state.Spaces.FirstOrDefault(s => s.Tabs.Contains(tab));
         if (g == null)
             return;
+        if (!confirmed && (pages.GetValueOrDefault(tab.Id)?.Downloads > 0 ||
+            tab.Private && direct.Keys.Any(item => item.Private) && !state.All.Any(t => t != tab && t.Private)))
+        {
+            WarnOnClose(tab);
+            return;
+        }
+        // Keep the profile and its sign-ins alive after closing the last page.
+        // A second close on the empty start tab is an explicit window close.
+        if (g.Tabs.Count == 1 && tab.IsBlank && !tab.Pinned && state.Spaces.Count == 1 &&
+            tab.Private == state.PrivateByDefault && !HasDownloads && updateRequest == null && updateZip == null &&
+            !verifyingUpdate && !launchingSetup && !App.Testing)
+        {
+            Close();
+            return;
+        }
+        RemovePage(g, tab);
+        Rebuild();
+    }
+    void RemovePage(Space g, BrowserTab tab)
+    {
         if (!tab.Private && !tab.IsBlank && !tab.Local)
         {
-            closed.Insert(0, tab);
+            closed.Insert(0, (tab, g.Tabs.IndexOf(tab)));
             if (closed.Count > 25)
                 closed.RemoveAt(25);
         }
@@ -399,7 +437,6 @@ internal sealed partial class BrowserWindow : Window
             page.Dispose();
         }
         if (lastPrivate) ForgetPrivateDownloads();
-        Rebuild();
     }
     void Undo()
     {
@@ -408,9 +445,11 @@ internal sealed partial class BrowserWindow : Window
             Notify("No recently closed tabs");
             return;
         }
-        var t = closed[0];
+        var (t, index) = closed[0];
         closed.RemoveAt(0);
-        Here.Tabs.Insert(t.Pinned ? 0 : Here.Tabs.Count, t);
+        int pinned = Here.Tabs.TakeWhile(tab => tab.Pinned).Count();
+        int position = t.Pinned ? Math.Clamp(index, 0, pinned) : Math.Clamp(index, pinned, Here.Tabs.Count);
+        Here.Tabs.Insert(position, t);
         Select(t);
     }
     void ToggleLayout()
@@ -439,6 +478,7 @@ internal sealed partial class BrowserWindow : Window
             return;
         state.ToggleBookmark(Current);
         Notify(state.Bookmarks.Any(b => b.Url == Current.Url) ? "Bookmark added" : "Bookmark removed");
+        if (state.ShowRecent) RefreshBlanks();
         RenderBar();
         Dirty();
     }
@@ -469,10 +509,15 @@ internal sealed partial class BrowserWindow : Window
     void LayoutPages()
     {
         var visible = Here.Visible.ToArray();
-        foreach (var divider in dividers)
-            stage.Children.Remove(divider);
-        dividers.Clear();
-        stage.ColumnDefinitions.Clear();
+        bool single = visible.Length == 1;
+        if (!single || stage.ColumnDefinitions.Count != 1)
+        {
+            foreach (var divider in dividers)
+                stage.Children.Remove(divider);
+            dividers.Clear();
+            stage.ColumnDefinitions.Clear();
+            if (single) stage.ColumnDefinitions.Add(new() { Width = Star() });
+        }
         foreach (var (id, p) in pages)
         {
             if (!visible.Contains(p.Tab))
@@ -513,10 +558,7 @@ internal sealed partial class BrowserWindow : Window
                 thumb.DragCompleted += (_, _) => Dirty();
                 dividers.Add(thumb);
             }
-            stage.ColumnDefinitions.Add(new()
-            {
-                Width = Star(Here.Widths.Count == visible.Length ? Here.Widths[i] : 1)
-            });
+            if (!single) stage.ColumnDefinitions.Add(new() { Width = Star(Here.Widths.Count == visible.Length ? Here.Widths[i] : 1) });
             var t = visible[i];
             if (!pages.TryGetValue(t.Id, out var page))
             {
@@ -545,13 +587,13 @@ internal sealed partial class BrowserWindow : Window
                 else
                     _ = Navigate(page, t.Url);
             }
-            else if (t.IsBlank && (page.Input == null || (state.ShowRecent && !t.Private)))
+            else if (t.IsBlank && (page.Input == null || (state.ShowRecent && !t.Private && page.RecentChanged(state))))
                 Blank(page);
-            Grid.SetColumn(page.Frame, 2 * i);
+            if (Grid.GetColumn(page.Frame) != 2 * i) Grid.SetColumn(page.Frame, 2 * i);
             bool justOpened = page.Frame.Visibility != Visibility.Visible;
             page.Frame.Visible(true);
-            if (justOpened && t == Current)
-                Reveal(page.Frame, 0, 0, 140, .87f);
+            if (justOpened && t == Current && !t.IsBlank)
+                Reveal(page.Frame, 0, 0, 100, .91f);
             Wake(page);
         }
         Highlight();
@@ -568,6 +610,7 @@ internal sealed partial class BrowserWindow : Window
     {
         if (quitting || Current == t || !Here.Panes.Contains(t.Id))
             return;
+        DismissFind();
         Here.Select(t);
         Highlight();
         Changed();
@@ -578,8 +621,9 @@ internal sealed partial class BrowserWindow : Window
         {
             if (p.Frame.Visibility != Visibility.Visible)
                 continue;
-            p.Frame.BorderThickness = new(Here.Panes.Contains(p.Tab.Id) ? 1 : 0);
-            p.Frame.BorderBrush = Current == p.Tab ? Accent : Line;
+            var thickness = Here.Panes.Contains(p.Tab.Id) ? 1 : 0;
+            if (p.Frame.BorderThickness.Left != thickness) p.Frame.BorderThickness = new(thickness);
+            if (thickness != 0) p.Frame.BorderBrush = Current == p.Tab ? Accent : Line;
         }
     }
 }

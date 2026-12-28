@@ -48,6 +48,7 @@ internal static class FileChecks
             sample.Text.Contains("مرحبا") && sample.Text.Contains("Click here"));
         check("HTML omits active content and external references", new[] { "https:", "<script", "file:", "<iframe", "onload", "onerror", "secret()", "href=", "<input", "remote.css" }.All(x => !markup.Contains(x)));
         check("No script, frame or network permissions", markup.Contains("default-src 'none'") && markup.Contains("connect-src 'none'") && markup.Contains("frame-src 'none'"));
+        check("Offline HTML follows the profile theme", markup.Contains("color-scheme:light dark") && markup.Contains("color:CanvasText;background:Canvas"));
         check("Large HTML uses offline text fallback", LocalFiles.Html("<p>" + new string('x', 1010000) + "</p>").Markup == null);
         var state = new Session { Remember = true, PrivateByDefault = false, Restore = true };
         state.Normalize();
