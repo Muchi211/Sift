@@ -48,6 +48,12 @@ internal sealed partial class BrowserWindow
                     await MeasureTabSwitches(64, 128, true);
                 return;
             }
+            if (Environment.GetEnvironmentVariable("SIFT_TEST_NOMUSIC") == "1")
+            {
+                App.TraceCheck("Runtime " + CoreWebView2Environment.GetAvailableBrowserVersionString());
+                await TestMusicEngine(Verify);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("SIFT_TEST_WEBVIEW") == "1")
             {
                 App.TraceCheck("Runtime " + CoreWebView2Environment.GetAvailableBrowserVersionString());
@@ -367,7 +373,7 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 6, 1));
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 6, 2));
             {
                 var originalTab = Current;
                 NoteRelease(InstalledVersion);
@@ -401,6 +407,8 @@ internal sealed partial class BrowserWindow
             ShowNoMusic();
             await Capture("nomusic");
             Verify("NoMusic panel opens without acquiring any files", overlay == "NoMusic" && !NoMusic.Available(Profiles.DirectoryFor(profileId)));
+            Verify("NoMusic model selection is local and persistent", await PressMusicButton("Lite") &&
+                store.Load().NoMusicLite && await PressMusicButton("Standard") && !store.Load().NoMusicLite && !MusicReady);
             Dismiss();
             ShowHaramBlur();
             await Capture("blur");

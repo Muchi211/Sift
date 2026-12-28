@@ -35,6 +35,7 @@ public static class NoMusic
         var worklet = Package.Read(folder, "rnnoise-worklet.js");
         return Resource("Player.js").Replace("__NO_MUSIC_INPUTS__", JsonSerializer.Serialize(new
         {
+            lite,
             model = Convert.ToBase64String(filter),
             noise = Convert.ToBase64String(denoiser),
             post = Encoding.UTF8.GetString(worklet),

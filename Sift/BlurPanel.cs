@@ -60,21 +60,11 @@ internal sealed partial class BrowserWindow
 
     void ShowHaramBlur()
     {
-        var panel = GridOf(null, [Auto, Star()]);
-        var title = GridOf([Auto, Star(), Auto]);
-        title.Padding = new(13, 14, 13, 8);
-        title.ColumnSpacing = 6;
-        title.Add(Tool("\uE72B", "Extensions", () => ShowAddons()));
-        title.Add(Text("HaramBlur", 20, Ink, true), 1);
-        var close = title.Add(Tool("\uE711", "Close", () => Dismiss()), 2);
-        panel.Add(title);
-        var body = Stack(9);
-        body.Margin = new(20, 8, 20, 24);
-        panel.Add(Scroller(body), 0, 1);
+        var (panel, body, close) = AddonPanel("HaramBlur");
         AddMediaOptions(body);
         body.Children.Add(Rule());
-        body.Children.Add(Text("HaramBlur " + HaramBlur.Version + " by alganzory", 14, Ink, true));
-        body.Children.Add(Prose("Detection may miss content or fail if WebView2 lacks a required Chrome feature.", 12));
+        string status = ReportedState(blurAddon, state.HaramBlurId, "Not installed");
+        body.Children.Add(AddonHeading("Detection extension", status, status == "Enabled" ? Good : Muted));
         if (blurMessage.Length > 0)
             body.Children.Add(Prose(blurMessage, 13, Accent));
         if (blurBusy)
@@ -88,17 +78,16 @@ internal sealed partial class BrowserWindow
             }
             else
             {
-                body.Children.Add(Prose("Install from the developer’s GitHub project. The extension can read and change HTTP and HTTPS pages, use storage, context menus and offscreen documents. It may fetch models from jsDelivr and open a setup page.", 12));
+                body.Children.Add(Prose("From alganzory’s GitHub project. Can read and change HTTP and HTTPS pages, store data, add context menus and use offscreen documents. May fetch models from jsDelivr and open a setup page.", 12.5));
                 body.Children.Add(LabelButton("Install HaramBlur", () => BlurAction("install"), true));
             }
         }
         else
         {
             bool on = blurAddon.IsEnabled;
-            body.Children.Add(Prose(on ? "WebView2 reports it enabled. Check the effect on the page." : "Extension disabled.", 12));
             if (on)
                 body.Children.Add(LabelButton("Open detection settings", () => BlurAction("popup"), true));
-            body.Children.Add(LabelButton(on ? "Disable extension" : "Enable extension", () => BlurAction(on ? "disable" : "enable")));
+            var toggle = LabelButton(on ? "Disable extension" : "Enable extension", () => BlurAction(on ? "disable" : "enable"), !on);
             var remove = LabelButton("Remove extension", () => { });
             remove.Click += (_, _) =>
             {
@@ -106,10 +95,13 @@ internal sealed partial class BrowserWindow
                 confirm.Option("Unregister from this profile", () => BlurAction("remove"));
                 OpenMenu(confirm, remove, "Confirm");
             };
-            body.Children.Add(remove);
+            body.Children.Add(AddonActions(toggle, remove));
         }
+        body.Children.Add(Prose("Detection can miss content. Some Chrome features may be unavailable in WebView2.", 12));
         if (Current.Private)
             body.Children.Add(RowLink("\uE77B", "New regular tab", "Ctrl+N", () => NewTab("", false)));
+        body.Children.Add(AddonDisclosure("How blocking works", Prose(
+            $"HaramBlur {HaramBlur.Version} by alganzory identifies media in regular tabs. Detected items set to Block get a black cover, including pending items marked by Blurry Start. Sift’s All media block also stops new requests in regular and private tabs.", 12.5)));
         body.Children.Add(RowLink("\uE946", "Sources and licenses", "", ShowNotices));
         Pop("HaramBlur", panel, close);
         CheckExistingAddons();

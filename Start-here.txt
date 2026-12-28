@@ -1,5 +1,5 @@
 Sift for Windows
-Public preview 0.6.1  |  x64  |  28 December 2026
+Public preview 0.6.2  |  x64  |  28 December 2026
 
 Start
 
@@ -11,7 +11,11 @@ For the portable build, extract the entire ZIP to a folder and open Sift.exe. Ke
 
 The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or use your Windows account to sign you into websites.
 
-What changed in 0.6.1
+What changed in 0.6.2
+
+NoMusic remembers the power switch and model. Press Ctrl+Alt+F to see the actual player status. Ctrl+Shift+E opens the updated extension controls. Tab and menu transitions are shorter and repeated actions skip animation.
+
+Compact layout
 
 The toolbar and tab rows start in compact mode. Choose Settings > Tabs > Compact controls to change the spacing. You can also reach split view, spaces, tab duplication and reading mode from Ctrl+K.
 
@@ -87,7 +91,9 @@ Under All media, Blur, Hide and Block work independently of detection, including
 
 Ctrl+Shift+P opens your installed iCloud Passwords app. Unlock it with Apple’s own controls. Return to Sift to fill a login manually. Sift does not connect to the Apple account itself.
 
-Use Ctrl+Alt+F for NoMusic. Select Get NoMusic once per profile. Start a video on a full page, press Ctrl+Alt+F, then select Filter this player. Standard and lighter models both run locally. If prompted, tap the player. Choose Stop filtering to return to the original audio. Navigation, reload or a different player may require starting the filter again. Never run the local and Chrome filters together.
+Press Ctrl+Alt+F for NoMusic. On first use choose Get NoMusic and turn on. If the files are already installed, local filtering starts automatically. Choose Standard or Lite. The setting applies to supported web players across this profile’s regular and private tabs. It survives navigation, player changes and restarts. Turn off restores the original sound and stays off until you turn it back on.
+
+Ready means Sift is waiting for a player. Filtering means both audio stages have processed live frames. Tap play if prompted. Starting playback or switching models may briefly play unfiltered sound. If a site reuses a player for protected or cross-origin content and loses sound, turn off the filter and reload. Use only one audio mode at a time.
 
 The optional original Chrome extension uses active-tab capture, which can be unavailable in WebView2. An enabled extension does not confirm working audio capture. The separate Sift player control uses the same verified NoMusic models without audio uploads. Cross-origin streams, protected media, scripts restricted by the site and embedded players may not work. Voices can change and some background music may remain.
 

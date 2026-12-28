@@ -29,6 +29,10 @@ internal sealed partial class BrowserWindow
     };
     readonly Stack<(SiftMenu Model, string Title, Button? Origin)> levels = new();
     readonly List<Button> menuButtons = [];
+    readonly record struct MenuFace(string Text, string? Glyph, bool Group);
+    sealed record MainMenuView(ScrollViewer Scroll, MenuFace[] Faces, Button[] Buttons);
+    MainMenuView? mainMenuView;
+    int menuVersion;
     FrameworkElement? menuAnchor;
     bool MenuOpen => menuAnchor != null;
     bool ModalSheet => overlay is "Space" or "Profile editor" or "Edit link" or "Close warning" or "Review extension" or "Remove extension";
@@ -135,6 +139,11 @@ internal sealed partial class BrowserWindow
         menuAnchor = null;
         menuSurface.Visible(false);
         menuSurface.Child = null;
+        // Keep only the main menu's visuals between opens. An action or
+        // submenu may reference a tab that has since been closed.
+        if (mainMenuView is { } cached)
+            foreach (var button in cached.Buttons)
+                button.Tag = null;
         menuButtons.Clear();
         levels.Clear();
         if (restore && old is Control { IsLoaded: true, IsEnabled: true } control)
@@ -188,27 +197,43 @@ internal sealed partial class BrowserWindow
         var w = Math.Min(326, Math.Max(130, width - 16));
         menuSurface.Width = w;
         menuSurface.MaxHeight = maxHeight;
+        var x = Math.Clamp(point.X + (point.X > width / 2 ? anchor.ActualWidth - w : 0), 8, Math.Max(8, width - w - 8));
+        // Toolbar menus always fit beneath the header. Let XAML measure them
+        // once during layout rather than walking the entire tree in Click.
+        if (point.Y + anchor.ActualHeight <= top)
+        {
+            menuSurface.Margin = new(x, top, 0, 0);
+            return;
+        }
         menuSurface.Margin = new(0);
         menuSurface.Measure(new Size(w, maxHeight));
         var h = Math.Min(maxHeight, menuSurface.DesiredSize.Height);
-        var x = point.X + (point.X > width / 2 ? anchor.ActualWidth - w : 0);
         var y = point.Y + anchor.ActualHeight + 6;
         if (y + h > height - 10 && point.Y - h - 5 >= top) y = point.Y - h - 5;
-        menuSurface.Margin = new(Math.Clamp(x, 8, Math.Max(8, width - w - 8)),
-            Math.Clamp(y, top, Math.Max(top, height - h - 10)), 0, 0);
+        menuSurface.Margin = new(x, Math.Clamp(y, top, Math.Max(top, height - h - 10)), 0, 0);
     }
     void RenderMenu(SiftMenu.Entry? restore = null)
     {
         var (model, title, _) = levels.Peek();
         bool main = levels.Count == 1 && title == "Sift";
         menuButtons.Clear();
+        MenuFace[]? faces = main && model.Items.All(e => e.Text.Length == 0 || e.Enabled)
+            ? model.Items.Select(e => new MenuFace(e.Text, e.Glyph, e.Child != null)).ToArray() : null;
+        if (faces != null && mainMenuView is { } cached && faces.SequenceEqual(cached.Faces))
+        {
+            foreach (var entry in model.Items)
+            {
+                if (entry.Text.Length == 0) continue;
+                var button = cached.Buttons[menuButtons.Count];
+                button.Tag = entry;
+                menuButtons.Add(button);
+            }
+            ShowMenuContent(cached.Scroll, title, restore);
+            return;
+        }
         var content = Stack(1);
         content.Padding = new(7);
         var scroll = Scroller(content);
-        menuSurface.Margin = new(0);
-        menuSurface.Child = scroll;
-        menuSurface.Visible(true);
-        Name(menuSurface, title, false);
         if (!main)
         {
             var row = GridOf([Auto, Star(), Auto]);
@@ -224,7 +249,10 @@ internal sealed partial class BrowserWindow
         Button Make(SiftMenu.Entry entry, FrameworkElement body, string name, double height)
         {
             Button b = null!;
-            b = Clickable(body, name, () => ActivateMenuEntry(entry, b), height, false);
+            b = Clickable(body, name, () =>
+            {
+                if (b.Tag is SiftMenu.Entry current) ActivateMenuEntry(current, b);
+            }, height, false);
             b.Tag = entry;
             b.IsEnabled = entry.Enabled;
             if (entry.Enabled) menuButtons.Add(b);
@@ -272,21 +300,33 @@ internal sealed partial class BrowserWindow
             var button = Make(entry, body, entry.Text, 35);
             button.HorizontalContentAlignment = H.Stretch;
             button.Padding = new(7, 0, 11, 0);
-            label.IsTextTrimmedChanged += (_, _) => ToolTipService.SetToolTip(button, label.IsTextTrimmed ? entry.Text : null);
+            label.IsTextTrimmedChanged += (_, _) => ToolTipService.SetToolTip(button,
+                label.IsTextTrimmed ? AutomationProperties.GetName(button) : null);
             content.Children.Add(button);
         }
+        if (faces != null)
+            mainMenuView = new(scroll, faces, menuButtons.ToArray());
+        ShowMenuContent(scroll, title, restore);
+    }
+    void ShowMenuContent(ScrollViewer scroll, string title, SiftMenu.Entry? restore)
+    {
+        int version = ++menuVersion;
+        menuSurface.Child = scroll;
+        Name(menuSurface, title, false);
+        menuSurface.Visible(true);
         PlaceMenu();
-        // Slide only the new contents inside the anchored scroll viewport.
-        // The menu, its backdrop and the title bar never move or capture input.
-        if (restore != null) Reveal(content, -10, 0, 135, .60f);
-        else if (levels.Count > 1) Reveal(content, 10, 0, 135, .60f);
-        else Reveal(content, 0, -5, 135, .55f);
-        DispatcherQueue.TryEnqueue(() =>
+        if (menuSurface.Child != scroll) return;
+        if (restore == null && scroll.VerticalOffset > 0) scroll.ChangeView(null, 0, null, true);
+        Fade(scroll);
+        var selected = menuButtons.FirstOrDefault(b => b.Tag != null && ReferenceEquals(b.Tag, restore))
+            ?? menuButtons.FirstOrDefault(b => b.Tag != null) ?? menuButtons.FirstOrDefault();
+        if (selected == null) return;
+        void FocusCommand()
         {
-            if (menuSurface.Child != scroll) return;
-            var selected = menuButtons.FirstOrDefault(b => b.Tag != null && ReferenceEquals(b.Tag, restore))
-                ?? menuButtons.FirstOrDefault(b => b.Tag != null) ?? menuButtons.FirstOrDefault();
-            selected?.Focus(restore == null ? FocusState.Programmatic : FocusState.Keyboard);
-        });
+            if (menuVersion == version && menuSurface.Child == scroll)
+                selected.Focus(restore == null ? FocusState.Programmatic : FocusState.Keyboard);
+        }
+        if (selected.IsLoaded) FocusCommand();
+        else DispatcherQueue.TryEnqueue(() => FocusCommand());
     }
 }

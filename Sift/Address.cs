@@ -213,8 +213,8 @@ internal sealed partial class BrowserWindow
         results.Margin = new(20, 0, 20, 48);
         results.MaxWidth = center.MaxWidth;
         p.Content(wrap);
-        Reveal(center, 0, 8, 180, .60f);
-        if (!state.SimpleStart) Reveal(defaults, 0, 11, 205, .50f);
+        // The input and shortcuts are ready immediately, including on Ctrl+T.
+        Fade(wordmark);
     }
     void Dismiss(bool focus = true)
     {
@@ -252,21 +252,20 @@ internal sealed partial class BrowserWindow
         shade.Visible(ModalSheet);
         sheet.Visible(true);
         PlaceOverlay();
-        if (opening)
-        {
-            if (type is "Address" or "Tabs") Reveal(body, 0, -7, 150, .62f);
-            else if (ModalSheet) Reveal(body, 0, 6, 150, .66f);
-            else Reveal(body, 12, 0, 165, .65f);
-        }
+        if (opening) Fade(body);
         if (focus != null)
-            DispatcherQueue.TryEnqueue(() =>
+        {
+            void FocusControl()
             {
                 if (overlayVersion != version || MenuOpen)
                     return;
                 focus.Focus(FocusState.Programmatic);
                 if (focus is TextBox box)
                     box.SelectAll();
-            });
+            }
+            if (focus.IsLoaded) FocusControl();
+            else DispatcherQueue.TryEnqueue(() => FocusControl());
+        }
     }
     void PlaceOverlay()
     {

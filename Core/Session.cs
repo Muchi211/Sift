@@ -155,6 +155,9 @@ public sealed class Session
     }
     public string Engine { get; set; } = "Google";
     public string NoMusicId { get; set; } = "";
+    // A verified local installation is required. Never fetch models at startup.
+    public bool AutoNoMusic { get; set; } = true;
+    public bool NoMusicLite { get; set; }
     public string HaramBlurId { get; set; } = "";
     // Original / blur / blackout for media already flagged by HaramBlur.
     public int DetectedMediaMode { get; set; }

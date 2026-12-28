@@ -13,77 +13,52 @@ internal sealed partial class BrowserWindow
     CubicBezierEasingFunction Ease(Compositor compositor) =>
         settle ??= compositor.CreateCubicBezierEasingFunction(new Vector2(.20f, .75f), new Vector2(.24f, 1));
 
-    // Keep page pixels and input targets steady. Only the small accent travels
-    // between adjacent rows. Skip long sweeps and repeated keyboard events.
-    long markerTime;
-    void GlideMarker(Cell? previous, Cell current)
+    // A held shortcut should show the final selection immediately. Only a
+    // decorative, non-interactive accent moves, and only between nearby rows.
+    const int RepeatWindow = 125;
+    long markerTime, fadeTime;
+    ScalarKeyFrameAnimation? fadeIn;
+    bool AnimateSelection(Cell? previous, Cell current)
     {
-        if (previous == null || previous == current || !MotionEnabled) return;
         long now = Environment.TickCount64;
-        bool rapid = now - markerTime < 62;
+        bool rapid = now - markerTime < RepeatWindow;
         markerTime = now;
-        // Inactive markers are already transparent. No compositor call is
-        // needed for a marker that never started moving, even on a fast return.
-        if (rapid || !previous.Host.IsLoaded || !current.Host.IsLoaded) return;
+        if (rapid || previous == null || previous == current || previous.Small != current.Small ||
+            !current.Host.IsLoaded || !previous.Host.IsLoaded || !MotionEnabled) return false;
         var delta = previous.Host.TransformToVisual(current.Host).TransformPoint(default);
         float d = (float)(current.Top ? delta.X : delta.Y);
-        float limit = current.Top ? 195 : 81;
-        if (Math.Abs(d) > limit || previous.Small != current.Small)
-            d = Math.Sign(d) * (current.Top ? 18 : 9);
-        Reveal(current.Marker, current.Top ? d : 0, current.Top ? 0 : d, 155, 1);
-    }
-    void AnimateLayout()
-    {
-        if (state.TopTabs) Reveal(strip, 0, -8, 165, .60f);
-        else Reveal(side, Folded ? 9 : -16, 0, 175, .64f);
-    }
-    void Fade(UIElement element) => Reveal(element, 0, 0, 120, .66f);
-    void Reveal(UIElement element, float x, float y, int milliseconds, float from = .36f)
-    {
-        if (!MotionEnabled)
-            return;
-        var visual = ElementCompositionPreview.GetElementVisual(element);
-        var compositor = visual.Compositor;
-        var ease = Ease(compositor);
-        if (from < 1)
-        {
-            var opacity = compositor.CreateScalarKeyFrameAnimation();
-            opacity.InsertKeyFrame(0, from);
-            opacity.InsertKeyFrame(1, 1, ease);
-            opacity.Duration = TimeSpan.FromMilliseconds(milliseconds);
-            visual.StartAnimation("Opacity", opacity);
-        }
-        if (x == 0 && y == 0)
-            return;
-        // Preserve the Z offset of native shadows.
-        var end = element.Translation;
-        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
-        var slide = compositor.CreateVector3KeyFrameAnimation();
-        slide.InsertKeyFrame(0, end + new Vector3(x, y, 0));
-        slide.InsertKeyFrame(1, end, ease);
+        if (d == 0 || Math.Abs(d) > (current.Top ? 195 : 48)) return false;
+        float nudge = Math.Sign(d) * (current.Top ? 6 : 4);
+        var visual = ElementCompositionPreview.GetElementVisual(current.Marker);
+        ElementCompositionPreview.SetIsTranslationEnabled(current.Marker, true);
+        var slide = visual.Compositor.CreateVector3KeyFrameAnimation();
+        slide.InsertKeyFrame(0, current.Top ? new Vector3(nudge, 0, 0) : new Vector3(0, nudge, 0));
+        slide.InsertKeyFrame(1, Vector3.Zero, Ease(visual.Compositor));
         slide.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-        slide.Duration = TimeSpan.FromMilliseconds(milliseconds);
+        slide.Duration = TimeSpan.FromMilliseconds(72);
         visual.StartAnimation("Translation", slide);
+        return true;
     }
-    void PressFeedback(Button button)
+    void AnimateLayout() => Fade(state.TopTabs ? strip : side);
+    void Fade(UIElement element)
     {
-        bool down = false;
-        void Apply(bool pressed)
+        long now = Environment.TickCount64;
+        bool rapid = now - fadeTime < RepeatWindow;
+        fadeTime = now;
+        if (rapid || !MotionEnabled) return;
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        if (fadeIn == null)
         {
-            if (down == pressed || (!MotionEnabled && pressed))
-                return;
-            down = pressed;
-            var visual = ElementCompositionPreview.GetElementVisual(button);
-            visual.CenterPoint = new Vector3((float)button.ActualWidth * .5f, (float)button.ActualHeight * .5f, 0);
-            var scale = visual.Compositor.CreateVector3KeyFrameAnimation();
-            scale.Duration = TimeSpan.FromMilliseconds(pressed ? 75 : 165);
-            scale.InsertKeyFrame(1, pressed ? new Vector3(.97f, .97f, 1) : Vector3.One, Ease(visual.Compositor));
-            visual.StartAnimation("Scale", scale);
+            fadeIn = visual.Compositor.CreateScalarKeyFrameAnimation();
+            fadeIn.InsertKeyFrame(0, .90f);
+            fadeIn.InsertKeyFrame(1, 1, Ease(visual.Compositor));
+            fadeIn.Duration = TimeSpan.FromMilliseconds(64);
+            fadeIn.StopBehavior = AnimationStopBehavior.SetToFinalValue;
         }
-        button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => { if (e.GetCurrentPoint(button).Properties.IsLeftButtonPressed) Apply(true); }), true);
-        button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => Apply(false)), true);
-        button.PointerCaptureLost += (_, _) => Apply(false);
-        button.PointerCanceled += (_, _) => Apply(false);
-        button.PointerExited += (_, _) => Apply(false);
+        visual.StartAnimation("Opacity", fadeIn);
     }
+
+    // The native pressed state tracks pointer capture, keyboard and touch.
+    // Keep the target and label at their final size from the first frame.
+    void PressFeedback(Button button) => button.Resources["ButtonBackgroundPressed"] = Line;
 }
