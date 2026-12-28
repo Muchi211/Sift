@@ -283,7 +283,44 @@ internal sealed partial class BrowserWindow
             Verify("Clear activity keeps alternate profile", Profiles.StoreFor(alt.Id).Load().History.Count > 0);
             ShowUpdates();
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && checkingRelease == null && updateDownload == null && readyVersion == null && InstalledVersion == new Version(0, 2, 0));
+            Verify("Updater waits for user request", overlay == "Updates" && checkingRelease == null && updateDownload == null && readyVersion == null && InstalledVersion == new Version(0, 2, 1));
+            using (var sample = new PageState(new BrowserTab { Url = SiftUpdate.Latest }, Ground))
+            {
+                checkingRelease = sample.Tab;
+                ReleasePage(sample, 404);
+                Verify("Private release prompts for GitHub sign-in", needsGitHubLogin && githubVersion == null && checkingRelease == null);
+                checkingRelease = sample.Tab;
+                sample.Tab.Url = SiftUpdate.SignIn;
+                ReleasePage(sample, 200);
+                Verify("Sign-in stays in the requesting tab", checkingRelease == sample.Tab);
+                sample.Tab.Url = SiftUpdate.Repo + "/releases/tag/v0.2.1";
+                ReleasePage(sample, 200);
+                Verify("Release check identifies the installed version", githubVersion == InstalledVersion && !needsGitHubLogin);
+                sample.Tab.Url = SiftUpdate.Repo + "/releases/tag/v0.2.2";
+                checkingRelease = sample.Tab;
+                ReleasePage(sample, 200);
+                ShowUpdates();
+                Verify("New release offered inside Sift", githubVersion > InstalledVersion && overlay == "Updates" && readyVersion == null);
+                pendingVersion = githubVersion;
+                updateDownload = sample.Tab;
+                ShowUpdates();
+                UpdateTabClosed(Current);
+                Verify("Unrelated tab does not cancel the update", pendingVersion != null && updateProgress != null);
+                UpdateTabClosed(sample.Tab);
+                Verify("Closing the download tab cancels the update", pendingVersion == null && updateDownload == null);
+                githubVersion = null;
+                updateNote = "";
+                var args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "--test-setup");
+                if (at >= 0 && at + 1 < args.Length)
+                {
+                    Dismiss();
+                    await VerifyPackage(args[at + 1], InstalledVersion, sample.Tab);
+                    Verify("Verified background ZIP leaves current tab in place", overlay == null && readyVersion == null && updateNote.Contains("already have"));
+                    await VerifyPackage(args[at + 1], new Version(0, 2, 2), sample.Tab);
+                    Verify("Reject ZIP version different from selected release", readyVersion == null && updateNote.Contains("could not be verified"));
+                }
+            }
             Dismiss();
             ShowNoMusic();
             await Capture("nomusic");
@@ -338,11 +375,11 @@ internal sealed partial class BrowserWindow
         state.Folded = folded;
         state.Spaces.Remove(space);
         foreach (var tab in space.Tabs)
-        if (pages.Remove(tab.Id, out var page))
-        {
-            stage.Children.Remove(page.Frame);
-            page.Dispose();
-        }
+            if (pages.Remove(tab.Id, out var page))
+            {
+                stage.Children.Remove(page.Frame);
+                page.Dispose();
+            }
         SwitchSpace(previous);
     }
     async Task Capture(string name)

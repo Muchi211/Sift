@@ -1,4 +1,4 @@
-Sift 0.2.0  |  Supplemental notices
+Sift 0.2.1  |  Supplemental notices
 
 HaramBlur 0.2.6 by alganzory (GNU Affero General Public License v3)
 https://github.com/alganzory/HaramBlur/tree/f47000ef21d2c067e0c0290e96c14968b56d459c

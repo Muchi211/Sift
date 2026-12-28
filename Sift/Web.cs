@@ -185,6 +185,7 @@ internal sealed partial class BrowserWindow
             {
                 if (e.HttpStatusCode < 400)
                 {
+                    ReleaseNavigationFailed(p);
                     ShowProblem(p, "The page did not load. " + e.WebErrorStatus);
                     Changed();
                     return;
@@ -260,6 +261,8 @@ internal sealed partial class BrowserWindow
                 e.Cancel = true;
                 return;
             }
+            if (BeginReleaseDownload(p, e))
+                return;
             var op = e.DownloadOperation;
             p.Downloads++;
             if (!p.Tab.Private)
@@ -275,7 +278,6 @@ internal sealed partial class BrowserWindow
                     return;
                 p.Downloads = Math.Max(0, p.Downloads - 1);
                 Notify(op.State == CoreWebView2DownloadState.Completed ? "Download complete" : "Download interrupted");
-                ReleaseDownload(p, op);
                 if (overlay == "Downloads")
                     ShowPanel("Downloads");
             };
@@ -379,6 +381,7 @@ internal sealed partial class BrowserWindow
             App.TraceCheck("WebView2 initialization / navigation: " + e);
             p.CloseWeb();
             p.Loading = false;
+            ReleaseNavigationFailed(p);
             ShowProblem(p, $"WebView2 could not start (0x{e.HResult:X8}). Check that Microsoft Edge WebView2 Runtime is installed, then retry.");
             Changed();
         }

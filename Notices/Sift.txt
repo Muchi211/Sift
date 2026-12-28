@@ -1,4 +1,4 @@
-Sift for Windows 0.2.0
+Sift for Windows 0.2.1
 Private preview • December 2026
 
 Sift is an independent Windows adaptation of Search by Office Commun. The name and icon in this preview are separate from the original app. Office Commun, Microsoft and the uBlock Origin contributors have not endorsed this preview.
@@ -20,7 +20,7 @@ https://privacy.microsoft.com/privacystatement
 
 Updates
 
-Check GitHub opens the private Sift releases page in a regular tab after you request it. GitHub receives the normal browser request and can ask you to sign in. Sift does not ask for or store an update token. The local ZIP option verifies the signed release manifest and installer on this PC. It stages only a newer verified MSI under %LOCALAPPDATA%\SiftBrowser\Updates after confirmation. Windows Setup opens interactively. The MSI itself has no Authenticode signature.
+Check GitHub opens the private Sift releases page in a regular tab after you request it. GitHub receives the normal browser request and can ask you to sign in. Sift does not ask for or store an update token. GitHub sign-in cookies may remain in the regular profile. On request, the installer ZIP downloads to a fresh subdirectory under %LOCALAPPDATA%\SiftBrowser\Updates. An update requires the release signature, exact version, byte length and SHA-256 check, followed by your confirmation. The local ZIP option verifies the signed release manifest and installer on this PC. It stages only a newer verified MSI under %LOCALAPPDATA%\SiftBrowser\Updates after confirmation. Windows Setup opens interactively. The MSI itself has no Authenticode signature.
 
 Additional controls
 

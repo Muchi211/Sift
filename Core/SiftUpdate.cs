@@ -11,6 +11,23 @@ public static class SiftUpdate
 {
     public const string Repo = "https://github.com/Muchi211/Sift";
     public const string Latest = Repo + "/releases/latest";
+    public const string SignIn = "https://github.com/login?return_to=https%3A%2F%2Fgithub.com%2FMuchi211%2FSift%2Freleases%2Flatest";
+    const string RepositoryId = "1515055408";
+    // Accept only the requested HTTPS release or GitHub's download for this repository.
+    // A matching URL alone is never sufficient to run an installer.
+    public static bool IsReleaseAsset(string address, Version expected)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var u) || u.Scheme != "https" || !u.IsDefaultPort ||
+           u.UserInfo.Length != 0 || u.Fragment.Length != 0)
+            return false;
+        if (u.Host == "github.com")
+            return u.GetLeftPart(UriPartial.Path).Equals(Download(expected), StringComparison.Ordinal);
+        return u.Host is "release-assets.githubusercontent.com" or "objects.githubusercontent.com"
+            && u.AbsolutePath.StartsWith("/github-production-release-asset/" + RepositoryId + "/", StringComparison.Ordinal);
+    }
+    public static bool IsGitHubLogin(string address)
+        => Uri.TryCreate(address, UriKind.Absolute, out var u) && u.Scheme == "https" && u.IsDefaultPort &&
+            u.Host == "github.com" && u.UserInfo == "" && u.AbsolutePath is "/login" or "/session";
     public const string Installer = "Sift-Windows-x64.msi";
     public const string Metadata = "Sift-update.json";
     const long Limit = 250L * 1024 * 1024;

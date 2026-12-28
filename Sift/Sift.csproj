@@ -17,7 +17,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Sift.ico</ApplicationIcon>
     <AssemblyName>Sift</AssemblyName>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <Description>Independent Windows adaptation of Search by Office Commun</Description>
     <Product>Sift Browser</Product>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>

@@ -153,6 +153,7 @@ internal sealed partial class BrowserWindow : Window
         Closed += (_, _) =>
         {
             quitting = true;
+            StopUpdateDownload();
             saveTimer.Stop();
             toastTimer.Stop();
             idle.Stop();
@@ -370,10 +371,7 @@ internal sealed partial class BrowserWindow : Window
     }
     void CloseTab(BrowserTab tab)
     {
-        if (tab == checkingRelease)
-            checkingRelease = null;
-        if (tab == updateDownload)
-            updateDownload = null;
+        UpdateTabClosed(tab);
         var g = state.Spaces.FirstOrDefault(s => s.Tabs.Contains(tab));
         if (g == null)
             return;

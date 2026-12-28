@@ -19,6 +19,12 @@ try
     Check("Release URL constrained", SiftUpdate.FromReleasePage("https://github.com.example.invalid/Muchi211/Sift/releases/tag/v1.2.3") == null && SiftUpdate.FromReleasePage(SiftUpdate.Repo + "/releases/tag/v1.2.3/path") == null);
     Check("Versioned asset", SiftUpdate.Download(new Version(1, 2, 3)) == SiftUpdate.Repo + "/releases/download/v1.2.3/Sift-Setup-1.2.3-x64.zip");
     Check("No beta or noncanonical tag", SiftUpdate.FromReleasePage(SiftUpdate.Repo + "/releases/tag/v0.1.2-beta") == null && SiftUpdate.FromReleasePage(SiftUpdate.Repo + "/releases/tag/v01.2.3") == null);
+    var updateVersion = new Version(0, 2, 1);
+    var realUrl = SiftUpdate.Download(updateVersion);
+    Check("Official update location", SiftUpdate.IsReleaseAsset(realUrl, updateVersion) && SiftUpdate.IsReleaseAsset("https://release-assets.githubusercontent.com/github-production-release-asset/1515055408/fixture?name=asset", updateVersion));
+    Check("Only expected repository and version", !SiftUpdate.IsReleaseAsset(realUrl, new Version(0, 2, 2)) && !SiftUpdate.IsReleaseAsset(realUrl.Replace("/Sift/", "/else/"), updateVersion) && !SiftUpdate.IsReleaseAsset("https://release-assets.githubusercontent.com/github-production-release-asset/999/fixture", updateVersion));
+    Check("Only secure GitHub release hosts", !SiftUpdate.IsReleaseAsset(realUrl.Replace("https:", "http:"), updateVersion) && !SiftUpdate.IsReleaseAsset(realUrl.Replace("github.com", "github.com.invalid"), updateVersion) && !SiftUpdate.IsReleaseAsset(realUrl.Replace("github.com", "github.com:3000"), updateVersion));
+    Check("Recognize GitHub sign-in only", SiftUpdate.IsGitHubLogin(SiftUpdate.SignIn) && !SiftUpdate.IsGitHubLogin("https://example.com/login"));
     var ordered = new Session();
     ordered.Normalize();
     Check("Light and private by default", ordered.Theme == "Light" && ordered.PrivateByDefault && !ordered.Remember && !ordered.Restore);

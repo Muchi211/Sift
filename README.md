@@ -1,6 +1,6 @@
 # Sift for Windows
 
-Sift 0.2.0 is an independent, private Windows preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. The supplied Windows source is in this ZIP.
+Sift 0.2.1 is an independent, private Windows preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. The supplied Windows source is in this ZIP.
 
 Read [Start-here.txt](Start-here.txt) for the controls, storage locations and current limitations. Treat the preview as experimental. WebView2 was detected on the build machine, but its page controller returned `0x8000FFFF` during isolated tests. The separate text reader did search the live web and open public pages. Full browsing, WebView2 site data isolation and extension execution need validation in a normal Windows desktop session.
 
@@ -10,9 +10,13 @@ The initial view contains a single field and vertical tabs. Use Ctrl+L for an ad
 
 **Ctrl+Alt+B** opens HaramBlur. It uses the original project's 0.2.6 sources from [this revision](https://github.com/alganzory/HaramBlur/tree/f47000ef21d2c067e0c0290e96c14968b56d459c). The locally built content script is accompanied by its complete source and build instructions in [AddOns/HaramBlur](AddOns/HaramBlur/BUILD.txt). Sift checks the remaining runtime files on download before requesting registration in the regular profile. Chrome offscreen APIs and the settings popup might be unavailable. The optional Sift media cover affects common images and videos including private tabs. It is a CSS control with no automatic identification.
 
-## Update from 0.1.0
+## Updating from Sift
 
-Close Sift before starting the new MSI. It uses the existing upgrade code and a higher version. Open Sift from the Windows Start menu when setup finishes. The profile data is separate from the installation. On first use of each profile, the default search provider changes to Google. A later choice is preserved.
+In 0.2.1, open **⋯ → Check for updates → Check GitHub**. If GitHub needs you to sign in, use the regular tab in Sift with a GitHub account that can access the private repository. The sign-in is separate from your ChatGPT session. Choose **Download Sift** for a newer release. Sift downloads the setup ZIP internally, verifies it and offers **Close Sift and install**. You can switch tabs while waiting, then reopen Updates. Keep the download tab open. Setup runs interactively for the current Windows user. Only the MSI installation is updated. The portable folder remains unchanged.
+
+## Updating from 0.1.0
+
+Close Sift before starting the new MSI. It uses the existing upgrade code and a higher version. Open Sift from the Windows Start menu when setup finishes. The profile data is separate from the installation. Profiles from 0.1.0 switch to Google on the first upgrade. A later choice is preserved.
 
 **Check for updates** uses a regular tab only when Check GitHub is selected. The private release channel requires access to the Muchi211/Sift repository and a published stable release tagged vMAJOR.MINOR.PATCH with a matching Sift-Setup-MAJOR.MINOR.PATCH-x64.zip. The local ZIP option also works offline. The client verifies the signed version, file size and hash using the embedded public key. Only a newer verified package can be staged. Closing the confirmation panel cancels the launch. A portable folder is never overwritten.
 

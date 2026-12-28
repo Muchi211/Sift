@@ -1,5 +1,5 @@
 Sift for Windows
-Private preview 0.2.0  |  x64  |  28 December 2026
+Private preview 0.2.1  |  x64  |  28 December 2026
 
 Start
 
@@ -9,7 +9,13 @@ For the portable build, extract the entire ZIP to a folder and open Sift.exe. Ke
 
 The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or sign you in automatically.
 
-What changed in 0.2.0
+Updating from inside Sift
+
+Open the three-dot menu, choose Check for updates and select Check GitHub. Use a GitHub account with access to the private project and sign in inside Sift when prompted. A login in another browser is separate. Select Download Sift if a newer version appears. You can switch tabs while downloading. Leave the download tab open, then return to Check for updates. Save your work before choosing Close Sift and install. Windows Setup opens and all private tabs will close. Reopen Sift from Start when it finishes.
+
+The first upgrade from 0.1.0 requires the installer. In 0.2.0, leave the download tab selected until the prompt appears. If needed, reopen Check for updates and select Choose update ZIP. From 0.2.1, signed GitHub updates download directly inside the browser.
+
+Features introduced in 0.2.0
 
 New tabs open with one search field. Select the icon inside the search field for search and text options. Google is the default for new profiles. Existing profiles switch to Google once. Dark mode remains available in Settings along with Reduce animations. Use Ctrl+S to fold or expand the sidebar and Ctrl+L to see the full address.
 
