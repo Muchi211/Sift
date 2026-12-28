@@ -26,11 +26,11 @@ try {
     if ($LiveChecks) { $options = @('--network', '--extensions') }
     dotnet run --project Checks/Checks.csproj -c Release --no-restore -- @options
     if ($LASTEXITCODE) { throw 'Checks failed.' }
-    dotnet restore Sift/Sift.csproj --locked-mode -p:Platform=x64
+    dotnet restore Sift/Sift.csproj --locked-mode -p:Platform=x64 -m:1
     if ($LASTEXITCODE) { throw 'Could not restore the app dependencies.' }
-    dotnet publish Sift/Sift.csproj -c Release -p:Platform=x64 -p:DebugSymbols=false -p:DebugType=None -r win-x64 --self-contained true -o $runtime --no-restore
+    dotnet publish Sift/Sift.csproj -m:1 -c Release -p:Platform=x64 -p:DebugSymbols=false -p:DebugType=None -r win-x64 --self-contained true -o $runtime --no-restore
     if ($LASTEXITCODE) { throw 'Publishing failed.' }
-    foreach ($name in @('Sift.exe','Sift.dll','SiftMark.png','Sift.pri','App.xbf','Start-here.txt','Notices\LICENSE-Search.txt','Notices\Sift.txt','Notices\NoMusic-ISC.txt','Notices\HaGeZi-GPL.txt','Notices\HaramBlur-AGPL.txt','AddOns\HaramBlur\dist\content.js','AddOns\HaramBlur\src\content.js','Filters\multi-onlydomains.txt','WebView2Loader.dll')) {
+    foreach ($name in @('Sift.exe','Sift.dll','Sift.PdfText.exe','Sift.PdfText.dll','Sift.PdfText.deps.json','Sift.PdfText.runtimeconfig.json','UglyToad.PdfPig.dll','Notices\PdfPig.txt','SiftMark.png','Sift.pri','App.xbf','Start-here.txt','Notices\LICENSE-Search.txt','Notices\Sift.txt','Notices\NoMusic-ISC.txt','Notices\HaGeZi-GPL.txt','Notices\HaramBlur-AGPL.txt','AddOns\HaramBlur\dist\content.js','AddOns\HaramBlur\src\content.js','Filters\multi-onlydomains.txt','WebView2Loader.dll')) {
         if (-not (Test-Path -LiteralPath (Join-Path $runtime $name) -PathType Leaf)) {
             throw "Missing $name in the release."
         }

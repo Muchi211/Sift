@@ -63,7 +63,7 @@ internal sealed partial class BrowserWindow
                 return;
             }
         }
-        side.Padding = new(8, 5, 3, 7);
+        side.Padding = new(8, 1, 4, 7);
         bool newFooter = bottomTools.Child == null || tabStyle?.Folded != Folded;
         cells.Clear();
         tabStyle = style;
@@ -114,7 +114,8 @@ internal sealed partial class BrowserWindow
             foreach (var t in Here.Tabs.Where(t => !t.Pinned))
                 tabColumn.Children.Add(TabRow(t, Folded, false));
             var add = RowLink("\uE710", "New tab", "Ctrl+T", () => NewTab(), Folded);
-            add.Height = 32;
+            add.Height = 35;
+            add.Opacity = .85;
             Name(add, "New tab  Ctrl+T");
             tabColumn.Children.Add(add);
             if (newFooter)
@@ -204,12 +205,15 @@ internal sealed partial class BrowserWindow
         if (!changed && active == cell.Selected)
             return;
         cell.Selected = active;
-        cell.Host.Background = active ? ActiveTab : t.Pinned ? Tile : Clear;
-        cell.Host.BorderBrush = badge.Split ? Brush(Tints[Here.Tint], active ? (byte)150 : (byte)55) : Clear;
+        cell.Host.Background = active ? SelectedFill : t.Pinned ? Tile : Clear;
+        cell.Host.BorderBrush = badge.Split ? Brush(Tints[Here.Tint], active ? (byte)150 : (byte)55) : active ? ShellEdge : Clear;
         if (cell.Close?.Content is FontIcon icon)
             icon.Foreground = active ? Ink : Muted;
         if (cell.Title != null)
+        {
             cell.Title.Foreground = active ? Ink : Muted;
+            cell.Title.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        }
         if (active)
         {
             tabFocus = cell.Host;
@@ -286,7 +290,7 @@ internal sealed partial class BrowserWindow
         if (p?.Favicon is { } image)
             return new Image { Width = size, Height = size, Source = image, Stretch = Stretch.Uniform };
         if (t.IsBlank)
-            return Icon("\uE721", 14, Muted);
+            return new Image { Width = 16, Height = 16, Source = NewTabMark };
         return Monogram(t.Label, size);
     }
     void UpdateTabContents(Cell cell, BrowserTab t, PageState? p)
@@ -296,7 +300,8 @@ internal sealed partial class BrowserWindow
         body.Add(Mark(t, small));
         if (!small)
         {
-            var text = cell.Title = body.Add(Text(t.Label, 13, Muted), 1);
+            string title = t.IsBlank && !t.Private && t.Title.Length == 0 ? "Start page" : t.Label;
+            var text = cell.Title = body.Add(Text(title, 13, Muted), 1);
             text.Margin = new(5, 0, 3, 0);
             if (t.Muted || p?.Playing == true)
                 body.Add(Icon(t.Muted ? "\uE74F" : "\uE767", 12, Muted), 2);
@@ -314,14 +319,14 @@ internal sealed partial class BrowserWindow
         // The select and close buttons occupy separate columns in every layout.
         // This also gives pinned, touch and compact tabs a real close target.
         var row = GridOf([Star(), Auto]);
-        cell.Host.CornerRadius = new(8);
+        cell.Host.CornerRadius = new(10);
         cell.Host.BorderThickness = new(1);
         if (top)
             row.Width = small ? 62 : 184;
-        var b = cell.Hit = row.Add(Clickable("", t.Label, () => Select(t), 32));
+        var b = cell.Hit = row.Add(Clickable("", t.Label, () => Select(t), 35));
         b.HorizontalContentAlignment = H.Stretch;
         b.Padding = small ? new(1, 0, 0, 0) : new(6, 0, 3, 0);
-        b.CornerRadius = new(7);
+        b.CornerRadius = new(9);
         PressFeedback(b);
         var close = cell.Close = row.Add(Tool("\uE711", "Close tab", () => CloseTab(t), small ? 24 : 28, 13), 1);
         close.Height = 28;
@@ -548,8 +553,10 @@ internal sealed partial class BrowserWindow
                 group.Option("Forward    Alt+Right", () => Travel(1), "\uE72A", forward.IsEnabled);
             });
         }
-        m.Group("Extensions", "\uEA18", group =>
+        m.Group("Extensions", "\uEA86", group =>
         {
+            group.Option("Manage extensions    Ctrl+Shift+E", ShowAddons, "\uEA86");
+            group.Divider();
             group.Option("uBlock Origin", ShowExtensions, "\uEA18");
             group.Option("NoMusic    Ctrl+Alt+F", ShowNoMusic, "\uE767");
             group.Option("HaramBlur    Ctrl+Alt+B", ShowHaramBlur, "\uE890");
@@ -567,14 +574,14 @@ internal sealed partial class BrowserWindow
         m.Option("Check for updates", OpenUpdates, "\uE895");
         return m;
     }
-    void CopyText(string text)
+    void CopyText(string text, string message = "Address copied")
     {
         try
         {
             var d = new DataPackage();
             d.SetText(text);
             Clipboard.SetContent(d);
-            Notify("Address copied");
+            Notify(message);
         }
         catch { Notify("Clipboard unavailable"); }
     }

@@ -9,7 +9,7 @@ internal sealed partial class BrowserWindow
         { Disposed: false, Failure: null, Tab.IsBlank: false, File: null or { Error: null } } page ? page : null;
     static ReadingSurface? Reading(PageState p) => (p.Surface.Child as FrameworkElement)?.Tag as ReadingSurface;
     static CoreWebView2? Printable(PageState p) => p.Article == null ? p.Core ?? p.File?.Html?.CoreWebView2 : null;
-    bool CanFind => ToolPage is { } p && (Printable(p) != null || Reading(p) != null || p.File?.PlainText != null);
+    bool CanFind => ToolPage is { } p && (Printable(p) != null || Reading(p) != null || p.File?.PlainText != null || p.File?.Pdf != null);
     bool CanPrint => ToolPage is { } p && Printable(p) != null;
     bool CanZoom => ToolPage is { } p && (p.Core != null || Reading(p) != null || p.File?.ZoomBy != null);
     string ZoomLabel
@@ -94,6 +94,9 @@ internal sealed partial class BrowserWindow
     LocalSearch? localFind;
     bool DismissFind()
     {
+        var pdf = pdfFind;
+        pdfFind = null;
+        pdf?.Dispose();
         var local = localFind;
         var web = webFind;
         webFind = null;
@@ -105,16 +108,27 @@ internal sealed partial class BrowserWindow
             local.ClearHighlight();
             local.Slot.Child = null;
         }
-        return local != null || web != null;
+        return local != null || web != null || pdf != null;
     }
     async void FindOnPage()
     {
         if (!CanFind || ToolPage is not { } page)
         {
-            Notify("Find is available on web pages, in reading mode and in text files.");
+            Notify("Find is available on web pages, reading mode, PDFs and text files.");
             return;
         }
         Dismiss(false);
+        if (page.File is { Pdf: not null, Turn: not null } document)
+        {
+            if (pdfFind?.Page != page)
+            {
+                DismissFind();
+                pdfFind = new PdfSearch(this, page, document);
+                pdfFind.Start();
+            }
+            pdfFind.Focus();
+            return;
+        }
         if (localFind is { } current && current.Page == page)
         {
             current.Input.Focus(FocusState.Programmatic);
@@ -148,6 +162,7 @@ internal sealed partial class BrowserWindow
     }
     void FindAgain(bool previous)
     {
+        if (pdfFind != null) { pdfFind.Next(previous); return; }
         if (localFind is { } search)
         {
             UpdateLocalFind(search, previous ? -1 : 1);

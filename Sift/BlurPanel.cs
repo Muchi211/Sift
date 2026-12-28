@@ -5,74 +5,76 @@ internal sealed partial class BrowserWindow
     CoreWebView2BrowserExtension? blurAddon;
     bool blurBusy;
     string blurMessage = "";
-    static string MaskScript(int mode) => NoMusic.Resource("MediaMask.js").Replace("__SIFT_COVER__", mode.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    static string MaskScript(int mode, int detected = 0, int radius = 26) =>
+        NoMusic.Resource("MediaMask.js")
+            .Replace("__SIFT_COVER__", mode.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Replace("__SIFT_DETECTED__", detected.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Replace("__SIFT_RADIUS__", radius.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-    async Task SetMask(PageState page, int mode, bool update)
+    int DetectionMode(PageState page) =>
+        page.Tab.Private || state.DetectedMediaMode == 0 || string.IsNullOrEmpty(state.HaramBlurId) || blurAddon?.IsEnabled == false
+            ? 0 : state.DetectedMediaMode;
+
+    async Task SetMask(PageState page, bool update)
     {
         var core = page.Core;
         if (core == null || page.Disposed)
             return;
-        if (page.MaskScriptId != null)
-        {
-            core.RemoveScriptToExecuteOnDocumentCreated(page.MaskScriptId);
-            page.MaskScriptId = null;
-        }
-        var script = MaskScript(mode);
-        if (mode > 0)
+        var previous = page.MaskScriptId;
+        string? replacement = null;
+        var (mode, detected, radius) = (state.MediaMask, DetectionMode(page), state.MediaBlurRadius);
+        if (mode == 0 && detected == 0 && previous == null)
+            return;
+        var script = MaskScript(mode, detected, radius);
+        if (mode != 0 || detected != 0)
         {
             string key = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
             if (page.Core != core)
                 return;
-            if (state.MediaMask != mode || page.MaskScriptId != null)
+            if ((state.MediaMask, DetectionMode(page), state.MediaBlurRadius) != (mode, detected, radius) || page.MaskScriptId != previous)
             {
                 core.RemoveScriptToExecuteOnDocumentCreated(key);
                 return;
             }
-            page.MaskScriptId = key;
+            replacement = key;
         }
+        // Register before removing the previous cover. If registration fails,
+        // the previous script still protects new navigations.
+        if (previous != null) core.RemoveScriptToExecuteOnDocumentCreated(previous);
+        page.MaskScriptId = replacement;
         if (update && page.Core == core && Navigation.Web(core.Source))
             await core.ExecuteScriptAsync(script);
     }
 
-    async void ChangeMask(int mode)
+    async Task<bool> RefreshMasks()
     {
-        if (blurBusy || state.MediaMask == mode)
-            return;
-        state.MediaMask = mode;
-        Save();
-        blurBusy = true;
-        blurMessage = "";
-        ShowHaramBlur();
-        int failures = 0;
-        foreach (var page in pages.Values.ToArray())
+        try
         {
-            if (quitting)
-                return;
-            try
-            {
-                await SetMask(page, mode, true);
-            }
-            catch { failures++; }
+            // A sleeping or unresponsive renderer must not lock the settings panel.
+            await Task.WhenAll(pages.Values.ToArray().Select(page => SetMask(page, true)))
+                .WaitAsync(TimeSpan.FromSeconds(4), lifetime.Token);
+            return true;
         }
-        blurBusy = false;
-        blurMessage = failures == 0 ? "Reload open pages to update embedded frames." : "Some tabs could not update. Reopen those tabs.";
-        if (!quitting && overlay == "HaramBlur")
-            ShowHaramBlur();
+        catch { return false; }
     }
 
     void ShowHaramBlur()
     {
         var panel = GridOf(null, [Auto, Star()]);
-        var title = GridOf([Star(), Auto]);
-        title.Padding = new(20, 14, 13, 8);
-        title.Add(Text("HaramBlur", 20, Ink, true));
-        var close = title.Add(Tool("\uE711", "Close", () => Dismiss()), 1);
+        var title = GridOf([Auto, Star(), Auto]);
+        title.Padding = new(13, 14, 13, 8);
+        title.ColumnSpacing = 6;
+        title.Add(Tool("\uE72B", "Extensions", () => ShowAddons()));
+        title.Add(Text("HaramBlur", 20, Ink, true), 1);
+        var close = title.Add(Tool("\uE711", "Close", () => Dismiss()), 2);
         panel.Add(title);
-        var body = Stack(12);
+        var body = Stack(9);
         body.Margin = new(20, 8, 20, 24);
         panel.Add(Scroller(body), 0, 1);
-        body.Children.Add(Text("Automatic detection", 15, Ink, true));
-        body.Children.Add(Prose("HaramBlur " + HaramBlur.Version + " by alganzory checks images and videos on regular tabs. Detection can miss content. WebView2 may lack required Chrome features.", 13));
+        AddMediaOptions(body);
+        body.Children.Add(Rule());
+        body.Children.Add(Text("HaramBlur " + HaramBlur.Version + " by alganzory", 14, Ink, true));
+        body.Children.Add(Prose("Detection may miss content or fail if WebView2 lacks a required Chrome feature.", 12));
         if (blurMessage.Length > 0)
             body.Children.Add(Prose(blurMessage, 13, Accent));
         if (blurBusy)
@@ -80,7 +82,10 @@ internal sealed partial class BrowserWindow
         else if (blurAddon == null)
         {
             if (!string.IsNullOrEmpty(state.HaramBlurId))
+            {
+                body.Children.Add(LabelButton("Open detection settings", () => BlurAction("popup"), true));
                 body.Children.Add(LabelButton("Check extension status", () => BlurAction("check")));
+            }
             else
             {
                 body.Children.Add(Prose("Install from the developer’s GitHub project. The extension can read and change HTTP and HTTPS pages, use storage, context menus and offscreen documents. It may fetch models from jsDelivr and open a setup page.", 12));
@@ -92,7 +97,7 @@ internal sealed partial class BrowserWindow
             bool on = blurAddon.IsEnabled;
             body.Children.Add(Prose(on ? "WebView2 reports it enabled. Check the effect on the page." : "Extension disabled.", 12));
             if (on)
-                body.Children.Add(LabelButton("Open original controls", () => BlurAction("popup")));
+                body.Children.Add(LabelButton("Open detection settings", () => BlurAction("popup"), true));
             body.Children.Add(LabelButton(on ? "Disable extension" : "Enable extension", () => BlurAction(on ? "disable" : "enable")));
             var remove = LabelButton("Remove extension", () => { });
             remove.Click += (_, _) =>
@@ -105,21 +110,20 @@ internal sealed partial class BrowserWindow
         }
         if (Current.Private)
             body.Children.Add(RowLink("\uE77B", "New regular tab", "Ctrl+N", () => NewTab("", false)));
-        body.Children.Add(Rule());
-        body.Children.Add(Text("Sift media cover", 15, Ink, true));
-        body.Children.Add(Prose("An independent option for private and regular tabs. Blurs or hides common images and videos without identifying people. Some site backgrounds and players can remain visible.", 12));
-        string[] options = ["Off", "Blur media", "Hide media"];
-        var pick = ChoiceButton("Cover", options, options[state.MediaMask], value => ChangeMask(Array.IndexOf(options, value)));
-        pick.IsEnabled = !blurBusy;
-        body.Children.Add(pick);
         body.Children.Add(RowLink("\uE946", "Sources and licenses", "", ShowNotices));
         Pop("HaramBlur", panel, close);
+        CheckExistingAddons();
     }
 
     async void BlurAction(string action)
     {
         if (blurBusy || quitting)
             return;
+        if (addonBusy)
+        {
+            Notify("Finish the current extension change first.");
+            return;
+        }
         blurBusy = true;
         blurMessage = "";
         ShowHaramBlur();
@@ -168,6 +172,8 @@ internal sealed partial class BrowserWindow
                 await blurAddon.EnableAsync(action == "enable");
                 blurMessage = "Reload regular tabs to apply this change.";
             }
+            if (!quitting && state.DetectedMediaMode != 0 && !await RefreshMasks())
+                blurMessage = "Some tabs could not update. Reopen those tabs.";
         }
         catch (Exception e)
         {
@@ -184,6 +190,7 @@ internal sealed partial class BrowserWindow
             blurBusy = false;
             if (!quitting && overlay == "HaramBlur")
                 ShowHaramBlur();
+            else if (!quitting && overlay == "Add-ons") ShowAddons();
         }
     }
 }

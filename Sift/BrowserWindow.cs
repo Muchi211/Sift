@@ -16,12 +16,12 @@ internal sealed partial class BrowserWindow : Window
     Space Here => state.Here;
     new BrowserTab Current => Here.Current;
     readonly Grid root = GridOf(), layout = GridOf([Auto, Star()], [Auto, Auto, Star()]);
-    readonly Grid stage = GridOf(), head = GridOf([Auto, Auto, Auto, Auto, Auto, Star(), Auto, Auto, Auto, Auto, Auto, Auto]);
+    readonly Grid stage = GridOf(), head = GridOf([Auto, Auto, Auto, Auto, Auto, Star(), Auto, Auto, Auto, Auto, Auto, Auto, Auto]);
     readonly Grid side = GridOf([Star(), Px(4)], [Auto, Star(), Auto]);
     readonly Border strip = new(), shade = new(), sheet = new(), toast = new();
     readonly Border drag = new() { Background = Clear };
     readonly ProgressBar progress = new() { Height = 2, IsIndeterminate = true, VerticalAlignment = V.Bottom, IsHitTestVisible = false };
-    readonly Button back, forward, refresh, location, shield, more, layoutToggle, downloadButton, bookmarkButton, homeButton, appearanceToggle;
+    readonly Button back, forward, refresh, location, shield, more, layoutToggle, downloadButton, bookmarkButton, homeButton, appearanceToggle, addonButton;
     readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     readonly DispatcherTimer idle = new() { Interval = TimeSpan.FromSeconds(20) };
     readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
@@ -75,7 +75,7 @@ internal sealed partial class BrowserWindow : Window
             ExtendsContentIntoTitleBar = true;
         root.Add(layout);
         layout.Add(head, 0, 0, 2);
-        head.Height = 42;
+        head.Height = 46;
         head.Padding = new(7, 0, customBar ? 146 : 8, 0);
         head.BorderThickness = new(0);
         layoutToggle = head.Add(Tool("\uE700", "Toggle sidebar  Ctrl+S", ToggleLayout), 0);
@@ -86,7 +86,9 @@ internal sealed partial class BrowserWindow : Window
         var titleZone = head.Add(GridOf([Star(), Auto, Star()]), 5);
         titleZone.Add(drag, 0, 0, 3);
         location = titleZone.Add(Clickable("", "Address  Ctrl+L", () => ShowAddress(), 31), 1);
-        location.CornerRadius = new(9);
+        location.CornerRadius = new(10);
+        location.BorderBrush = ShellEdge;
+        location.BorderThickness = new(1);
         location.Margin = new(6, 0, 6, 0);
         location.HorizontalContentAlignment = H.Stretch;
         location.Padding = new(12, 0, 12, 0);
@@ -94,10 +96,11 @@ internal sealed partial class BrowserWindow : Window
         bookmarkButton = head.Add(Tool("\uE734", "Bookmark page  Ctrl+D", ToggleBookmark), 6);
         shield = head.Add(Tool("\uEA18", "Site protection", SiteMenu), 7);
         downloadButton = head.Add(Tool("\uE896", "Downloads  Ctrl+J", () => ShowPanel("Downloads")), 8);
-        appearanceToggle = head.Add(AppearanceButton(), 9);
-        profileButton = head.Add(Tool("\uE77B", "Profiles", ShowProfiles), 10);
-        more = head.Add(Tool("\uE712", "Menu  Alt+F", MainMenu), 11);
-        head.Add(progress, 0, 0, 12);
+        addonButton = head.Add(Tool("\uEA86", "Extensions  Ctrl+Shift+E", ToggleAddons), 9);
+        appearanceToggle = head.Add(AppearanceButton(), 10);
+        profileButton = head.Add(Tool("\uE77B", "Profiles", ShowProfiles), 11);
+        more = head.Add(Tool("\uE712", "Menu  Alt+F", MainMenu), 12);
+        head.Add(progress, 0, 0, 13);
         SetupFullScreenExit();
         layout.Add(side, 0, 2);
         side.Add(spaceButton);
@@ -168,6 +171,7 @@ internal sealed partial class BrowserWindow : Window
             toastTimer.Stop();
             idle.Stop();
             redraw.Stop();
+            DiscardReview();
             lifetime.Cancel();
             CloseExtensionView();
             Save();
@@ -212,15 +216,16 @@ internal sealed partial class BrowserWindow : Window
     {
         UpdatePalette();
         RefreshAppearance();
-        root.Background = Ground;
-        head.Background = Ground;
+        root.Background = SideFill;
+        head.Background = SideFill;
         head.BorderBrush = Line;
         side.Background = SideFill;
         side.BorderBrush = Line;
-        side.BorderThickness = new(0, 0, 1, 0);
+        side.BorderThickness = new(0);
         strip.Background = SideFill;
         strip.BorderBrush = Line;
-        stage.Background = Line;
+        stage.Background = SideFill;
+        stage.BorderBrush = ShellEdge;
         shade.Background = Brush(0, Night ? (byte)102 : (byte)44);
         if (customBar)
         {
@@ -234,11 +239,6 @@ internal sealed partial class BrowserWindow : Window
             bar.ButtonPressedBackgroundColor = Line.Color;
             bar.ButtonPressedForegroundColor = Ink.Color;
         }
-        foreach (var p in pages.Values)
-        {
-            if (p.Tab.Local)
-                p.File?.Repaint?.Invoke();
-        }
         ResizeBar();
         RenderTabs();
         if (pages.Count != 0)
@@ -251,9 +251,10 @@ internal sealed partial class BrowserWindow : Window
     {
         head.Padding = new(7, 0, customBar ? Math.Max(144, AppWindow.TitleBar.RightInset / Math.Max(1, root.XamlRoot?.RasterizationScale ?? 1) + 5) : 8, 0);
         var available = root.ActualWidth - head.Padding.Left - head.Padding.Right;
-        location.Width = Math.Clamp(available - 32 * (root.ActualWidth >= 720 ? 11 : root.ActualWidth >= 635 ? 9 : root.ActualWidth >= 520 ? 7 : 5) - 82, 52, 514);
+        location.Width = Math.Clamp(available - 32 * (root.ActualWidth >= 720 ? 12 : root.ActualWidth >= 635 ? 10 : root.ActualWidth >= 555 ? 9 : root.ActualWidth >= 520 ? 6 : 5) - 82, 52, 514);
+        addonButton.Visible(root.ActualWidth >= 555);
         appearanceToggle.Visible(root.ActualWidth >= 480);
-        homeButton.Visible(root.ActualWidth >= 720);
+        homeButton.Visible(root.ActualWidth >= 720 && (!Current.IsBlank || state.HomePage.Length != 0));
         QueueToolbarInput();
     }
     void RenderBar()
@@ -279,11 +280,13 @@ internal sealed partial class BrowserWindow : Window
         }
         Set(layoutToggle, state.TopTabs ? "\uE8A9" : Folded ? "\uE700" : "\uE8A0");
         Set(more, "\uE712", Ink);
+        Set(addonButton, "\uEA86", Ink);
         RefreshDownloadButton();
         bool goBack = textView ? p!.Back.Count > 0 : core?.CanGoBack == true;
         bool goForward = textView ? p!.Forward.Count > 0 : core?.CanGoForward == true;
-        back.Visible(root.ActualWidth >= 365);
-        forward.Visible(root.ActualWidth >= 520);
+        back.Visible(has && !t.Local && root.ActualWidth >= 365);
+        forward.Visible(has && !t.Local && root.ActualWidth >= 520);
+        homeButton.Visible(root.ActualWidth >= 720 && (has || state.HomePage.Length != 0));
         back.IsEnabled = goBack;
         forward.IsEnabled = goForward;
         back.Opacity = goBack ? 1 : .4;
@@ -306,7 +309,7 @@ internal sealed partial class BrowserWindow : Window
         var marked = !t.Local && state.Bookmarks.Any(x => x.Url == t.Url);
         Set(bookmarkButton, marked ? "\uE735" : "\uE734", marked ? Accent : Ink);
         Name(bookmarkButton, marked ? "Remove bookmark  Ctrl+D" : "Bookmark page  Ctrl+D");
-        location.Background = Tile;
+        location.Background = Ground;
         bool insecure = t.Url.StartsWith("http:", StringComparison.OrdinalIgnoreCase);
         if (addressTitle == null || addressIcon == null || privateLabel == null)
         {
@@ -512,6 +515,9 @@ internal sealed partial class BrowserWindow : Window
     void LayoutPages()
     {
         var visible = Here.Visible.ToArray();
+        stage.Margin = full ? new(0) : new(state.TopTabs ? 7 : 0, 0, 7, 7);
+        stage.BorderThickness = new(full ? 0 : 1);
+        stage.CornerRadius = new(full ? 0 : 12);
         bool single = visible.Length == 1;
         if (!single || stage.ColumnDefinitions.Count != 1)
         {

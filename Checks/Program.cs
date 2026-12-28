@@ -14,6 +14,22 @@ var store = new SessionStore(dir);
 try
 {
     FileChecks.Run(dir, Check);
+    DocumentChecks.Run(dir, Check);
+    ChromeAddonChecks.Run(Check);
+    var found = PdfLookup.Search(["Café au lait", "الشَّمْس اليوم", "Cafe cafe"], "CAFE");
+    Check("PDF lookup uses page offsets and preserves diacritics", found.Count == 3 &&
+        found[0] == new PdfMatch(0, 0, 4) && found[2] == new PdfMatch(2, 5, 4));
+    var arabic = "الشَّمْس";
+    Check("PDF lookup can match Arabic without vowel marks", PdfLookup.Search([arabic], "الشمس")
+        .SingleOrDefault() == new PdfMatch(0, 0, arabic.Length));
+    Check("PDF lookup bounds common terms and ignores empty queries",
+        PdfLookup.Search([new string('a', 20000)], "a").Count == PdfLookup.MaxResults &&
+        PdfLookup.Search(["text"], " ").Count == 0 && PdfLookup.Search(["text"], "\u0301").Count == 0);
+    var custom = new Session { StartColor = "bad", Shortcuts = [
+        new Link("safe", "https://example.com/", default), new Link("again", "https://example.com/", default),
+        new Link("file", "file:///test.txt", default)] };
+    custom.Normalize();
+    Check("Start page rejects duplicates and file shortcuts", custom.StartColor == "Mist" && custom.Shortcuts is [{ Title: "safe" }]);
     await TransferChecks.Run(dir, Check, args.Contains("--network"));
     if (Array.IndexOf(args, "--update") is int index && index >= 0)
         UpdateChecks.Run(args[index + 1], dir, Check);

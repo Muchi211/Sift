@@ -7,9 +7,10 @@ internal sealed partial class BrowserWindow
     {
         p.FirstBookmark = state.Bookmarks.FirstOrDefault();
         p.FirstVisit = state.History.FirstOrDefault();
-        var wrap = GridOf(null, [Star(.83), Auto, Star(1.17)]);
+        var wrap = GridOf(null, [Star(.86), Auto, Star(1.14)]);
+        wrap.Background = p.Tab.Private ? privateFill : startFill;
         var center = Stack(9);
-        center.MaxWidth = 598;
+        center.MaxWidth = 606;
         center.Margin = new(20, 0, 20, 0);
         center.HorizontalAlignment = H.Stretch;
         var bar = GridOf([Auto, Star(), Auto]);
@@ -48,34 +49,39 @@ internal sealed partial class BrowserWindow
         Name(input, "Search or enter an address", false);
         var enter = bar.Add(Tool("\uE72A", "Open  Enter", () => { FocusPane(p.Tab); Go(input.Text); }, 32), 2);
         enter.Visible(input.Text.Trim().Length > 0);
-        var box = new Border { Child = bar, Height = 54, CornerRadius = new(15), Background = Ground, BorderBrush = Line, BorderThickness = new(1) };
+        var box = new Border { Child = bar, Height = 56, CornerRadius = new(17), Background = Ground, BorderBrush = Line, BorderThickness = new(1) };
         var suggestions = Stack(1);
         suggestions.Visible(false);
         // Keep the field fixed while local matches appear below it.
-        var wordmark = Stack(8, true);
+        var wordmark = Stack(10, true);
         wordmark.HorizontalAlignment = H.Center;
-        wordmark.Margin = new(0, 0, 0, 13);
+        wordmark.Margin = new(0, 0, 0, 18);
         if (p.Tab.Private)
             wordmark.Children.Add(Icon("\uE72E", 21, Muted));
         else
-            wordmark.Children.Add(new Image { Source = NewTabMark, Width = 32, Height = 32 });
-        wordmark.Children.Add(Text(p.Tab.Private ? "Private tab" : "Sift", 23, Ink, true));
+            wordmark.Children.Add(new Image { Source = NewTabMark, Width = 38, Height = 38 });
+        var brand = Text(p.Tab.Private ? "Private tab" : "Sift", p.Tab.Private ? 22 : 30, Ink, true);
+        brand.CharacterSpacing = -22;
+        wordmark.Children.Add(brand);
         center.Children.Add(wordmark);
         var field = GridOf();
-        field.Add(Backdrop(15, 8));
+        field.Add(Backdrop(17, 10));
         field.Add(box);
         center.Children.Add(field);
         var below = Stack(8);
         below.Margin = new(0, 9, 0, 0);
         below.Children.Add(suggestions);
-        var shortcuts = Stack(4, true);
+        var shortcuts = Stack(8, true);
         shortcuts.HorizontalAlignment = H.Center;
         void QuickLink(string glyph, string label, string hint, Action open)
         {
             var content = Stack(6, true);
             content.Children.Add(Icon(glyph, 13, Muted));
             content.Children.Add(Text(label, 12.5, Muted));
-            var item = Clickable(content, label + "  " + hint, open, 32);
+            var item = Clickable(content, label + "  " + hint, open, 34);
+            item.CornerRadius = new(11);
+            item.Resources["ButtonBackgroundPointerOver"] = Ground;
+            PressFeedback(item);
             item.Padding = new(10, 0, 10, 0);
             shortcuts.Children.Add(item);
         }
@@ -88,8 +94,8 @@ internal sealed partial class BrowserWindow
         below.Children.Add(defaults);
         center.SizeChanged += (_, e) =>
         {
-            shortcuts.Visible(e.NewSize.Width > 328);
-            wordmark.Visible(e.NewSize.Width > 170);
+            shortcuts.Visible(!state.SimpleStart && e.NewSize.Width > 328);
+            wordmark.Visible((p.Tab.Private || !state.SimpleStart) && e.NewSize.Width > 170);
         };
         input.GotFocus += (_, _) => { FocusPane(p.Tab); box.BorderBrush = FocusLine; };
         input.LostFocus += (_, _) => box.BorderBrush = Line;
@@ -139,33 +145,22 @@ internal sealed partial class BrowserWindow
                 ((Button)suggestions.Children[pick]).Background = Wash;
             }
         };
-        if (!p.Tab.Private && state.ShowRecent)
+        StartLinks(defaults, center, p);
+        var customize = wrap.Add(Tool("\uE70F", "Customize start page", () =>
         {
-            var links = state.Bookmarks.Concat(state.History).DistinctBy(l => Navigation.Host(l.Url)).Take(5).ToList();
-            if (links.Count > 0)
-            {
-                var tiles = Stack(6, true);
-                tiles.HorizontalAlignment = H.Center;
-                foreach (var link in links)
-                {
-                    var tile = Stack(7);
-                    tile.Children.Add(Monogram(link.Title, 35, true));
-                    var title = Text(link.Title, 11, Muted);
-                    title.MaxWidth = 78;
-                    title.HorizontalAlignment = H.Center;
-                    tile.Children.Add(title);
-                    var linkButton = Clickable(tile, link.Url, () => { FocusPane(p.Tab); _ = Navigate(p, link.Url); }, 77);
-                    linkButton.Width = 90;
-                    linkButton.Padding = new(2);
-                    tiles.Children.Add(linkButton);
-                }
-                center.SizeChanged += (_, e) => { for (int i = 0; i < tiles.Children.Count; i++) tiles.Children[i].Visible((i + 1) * 96 <= e.NewSize.Width); };
-                defaults.Children.Add(tiles);
-            }
-        }
+            FocusPane(p.Tab);
+            ShowStartOptions();
+        }, 34, 14), 0, 2);
+        customize.VerticalAlignment = V.Bottom;
+        customize.HorizontalAlignment = H.Right;
+        customize.Margin = new(0, 0, 14, 14);
+        customize.CornerRadius = new(16);
+        ((FontIcon)customize.Content).Foreground = Muted;
+        Canvas.SetZIndex(customize, 1);
+        wrap.SizeChanged += (_, e) => customize.Visible(e.NewSize.Width >= 290 && e.NewSize.Height >= 310);
         wrap.Add(center, 0, 1);
         var results = wrap.Add(Scroller(below), 0, 2);
-        results.Margin = new(20, 0, 20, 0);
+        results.Margin = new(20, 0, 20, 48);
         results.MaxWidth = center.MaxWidth;
         p.Content(wrap);
         Reveal(wrap, 0, 4, 145, .72f);
@@ -176,6 +171,7 @@ internal sealed partial class BrowserWindow
         if (overlay == null)
             return;
         HideDashboard();
+        DiscardReview();
         if (overlay == "Downloads") ResetDownloadRows();
         overlay = null;
         overlayVersion++;
@@ -189,6 +185,7 @@ internal sealed partial class BrowserWindow
     {
         CloseMenu();
         DismissFind();
+        if (overlay == "Review extension" && type != overlay) DiscardReview();
         if (overlay == "Extension options" && type != overlay)
             HideDashboard();
         if (overlay == "Downloads" && type != "Downloads") ResetDownloadRows();
@@ -221,7 +218,7 @@ internal sealed partial class BrowserWindow
         sheet.HorizontalAlignment = address || dialog ? H.Center : H.Right;
         sheet.VerticalAlignment = address ? V.Top : dialog ? V.Center : V.Stretch;
         double top = address ? Math.Clamp(root.ActualHeight * .165, 49, 140) : full ? 12 : 48;
-        sheet.Width = Math.Max(150, Math.Min(overlay == "Extension options" ? 1100 : overlay == "Notices" ? 630 : address ? 560 : dialog ? 390 : overlay == "Settings" ? 444 : 410, root.ActualWidth - 26));
+        sheet.Width = Math.Max(150, Math.Min(overlay == "Extension options" ? dashboardWidth : overlay == "Review extension" ? 490 : overlay is "Add-ons" or "Extension details" ? 432 : overlay == "Notices" ? 630 : address ? 560 : dialog ? 390 : overlay == "Settings" ? 444 : 410, root.ActualWidth - 26));
         sheet.MaxHeight = Math.Max(100, root.ActualHeight - top - 22);
         sheet.Margin = new(12, top, 12, 14);
     }
@@ -342,9 +339,11 @@ internal sealed partial class BrowserWindow
                 ToolMatch("Keyboard shortcuts", "Help", "\uE765", () => ShowPanel("Shortcuts"));
                 ToolMatch("Profiles", "Ctrl+Shift+M", "\uE77B", ShowProfiles);
                 ToolMatch("New private tab", "Ctrl+Shift+N", "\uE72E", () => NewTab("", true));
+                ToolMatch("Customize start page", "Shortcuts", "\uE771", ShowStartOptions);
                 ToolMatch("Open files", "Ctrl+O", "\uE838", ChooseFiles);
                 ToolMatch("Clear browsing data", "Privacy", "\uE74D", DataPanel);
                 ToolMatch("Check for updates", "Sift " + InstalledVersion, "\uE895", OpenUpdates);
+                ToolMatch("Manage extensions", "Ctrl+Shift+E", "\uEA86", ShowAddons);
                 ToolMatch("uBlock Origin", "Extensions", "\uEA18", ShowExtensions);
                 ToolMatch("HaramBlur", "Extensions", "\uE890", ShowHaramBlur);
                 ToolMatch("NoMusic", "Extensions", "\uE767", ShowNoMusic);

@@ -156,6 +156,10 @@ public sealed class Session
     public string Engine { get; set; } = "Google";
     public string NoMusicId { get; set; } = "";
     public string HaramBlurId { get; set; } = "";
+    // Original / blur / blackout for media already flagged by HaramBlur.
+    public int DetectedMediaMode { get; set; }
+    public int MediaBlurRadius { get; set; } = 26;
+    // Off / blur / hide / block. Keep the original hide preference at 2.
     public int MediaMask
     {
         get; set;
@@ -186,6 +190,9 @@ public sealed class Session
     {
         get; set;
     }
+    public string StartColor { get; set; } = "Mist";
+    public bool SimpleStart { get; set; }
+    public List<Link> Shortcuts { get; set; } = [];
     public bool PrivateByDefault { get; set; }
     public int ProfileDefaultsVersion { get; set; }
     [JsonIgnore] public bool ChangedToRegular { get; private set; }
@@ -207,6 +214,7 @@ public sealed class Session
     public bool BlockPermissions { get; set; } = true;
     public string ExtensionId { get; set; } = "";
     public string ExtensionEdition { get; set; } = "";
+    public Dictionary<string, string> ImportedExtensions { get; set; } = [];
     public int SleepMinutes { get; set; } = 30;
     public List<string> Exceptions { get; set; } = [];
     public List<Link> Bookmarks { get; set; } = [];
@@ -236,7 +244,20 @@ public sealed class Session
         }
         ProfileDefaultsVersion = Math.Max(ProfileDefaultsVersion, 1);
         if (!Navigation.Web(HomePage)) HomePage = "";
-        if (MediaMask is < 0 or > 2)
+        HaramBlurId ??= "";
+        ExtensionId ??= "";
+        ExtensionEdition ??= "";
+        NoMusicId ??= "";
+        ImportedExtensions = (ImportedExtensions ?? [])
+            .Where(x => x.Key.Length == 32 && x.Key.All(c => c is >= 'a' and <= 'p')
+                && x.Key != ExtensionId && x.Key != NoMusicId && x.Key != HaramBlurId
+                && ChromeAddon.ValidKey(x.Value))
+            .DistinctBy(x => x.Value).ToDictionary();
+        if (DetectedMediaMode is < 0 or > 2)
+            DetectedMediaMode = 0;
+        if (MediaBlurRadius is not (12 or 26 or 48))
+            MediaBlurRadius = 26;
+        if (MediaMask is < 0 or > 3)
             MediaMask = 0;
         // Search preference migration must leave the profile's appearance alone.
         if (SearchPreferencesVersion < 2 || Engine == null || !Navigation.Engines.ContainsKey(Engine))
@@ -249,6 +270,9 @@ public sealed class Session
         if (SleepMinutes is not (0 or 1 or 5 or 15 or 30 or 60))
             SleepMinutes = 30;
         Exceptions = (Exceptions ?? []).Where(h => !string.IsNullOrEmpty(h)).Distinct().ToList();
+        if (StartColor is not ("Mist" or "Sage" or "Sand" or "Lilac" or "Plain")) StartColor = "Mist";
+        Shortcuts = (Shortcuts ?? []).Where(Valid).DistinctBy(l => l.Url).Take(6)
+            .Select(l => l with { Title = Navigation.Clean(l.Title, 50) }).ToList();
         Bookmarks = (Bookmarks ?? []).Where(Valid).ToList();
         History = (History ?? []).Where(Valid).Take(1500).ToList();
         WindowWidth = Math.Clamp(WindowWidth, 700, 7680);

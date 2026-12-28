@@ -46,10 +46,12 @@ internal sealed partial class BrowserWindow
     void ShowNoMusic()
     {
         var panel = GridOf(null, [Auto, Star()]);
-        var title = GridOf([Star(), Auto]);
-        title.Padding = new(20, 14, 13, 8);
-        title.Add(Text("NoMusic", 20, Ink, true));
-        var close = title.Add(Tool("\uE711", "Close", () => Dismiss()), 1);
+        var title = GridOf([Auto, Star(), Auto]);
+        title.Padding = new(13, 14, 13, 8);
+        title.ColumnSpacing = 6;
+        title.Add(Tool("\uE72B", "Extensions", ShowAddons));
+        title.Add(Text("NoMusic", 20, Ink, true), 1);
+        var close = title.Add(Tool("\uE711", "Close", () => Dismiss()), 2);
         panel.Add(title);
         var body = Stack(12);
         body.Margin = new(20, 8, 20, 24);
@@ -96,7 +98,7 @@ internal sealed partial class BrowserWindow
             if (musicAddon == null)
             {
                 if (!string.IsNullOrEmpty(state.NoMusicId))
-                    body.Children.Add(LabelButton("Check extension status", () => MusicAction("check")));
+                    body.Children.Add(LabelButton("Open original controls", () => MusicAction("popup")));
                 else
                     body.Children.Add(LabelButton("Install original extension", () => MusicAction("install")));
             }
@@ -120,11 +122,12 @@ internal sealed partial class BrowserWindow
         body.Children.Add(Rule());
         body.Children.Add(RowLink("\uE946", "Sources and licenses", "", ShowNotices));
         Pop("NoMusic", panel, close);
+        CheckExistingAddons();
     }
 
     async void MusicAction(string operation)
     {
-        if (musicBusy || quitting)
+        if (musicBusy || quitting || addonBusy)
             return;
         var page = pages.GetValueOrDefault(Current.Id);
         musicBusy = true;
@@ -200,6 +203,7 @@ internal sealed partial class BrowserWindow
             musicBusy = false;
             if (!quitting && overlay == "NoMusic")
                 ShowNoMusic();
+            else if (!quitting && overlay == "Add-ons") ShowAddons();
             else if (!quitting && musicMessage != "")
                 Notify(musicMessage);
         }

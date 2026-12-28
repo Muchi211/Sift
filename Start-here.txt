@@ -1,5 +1,5 @@
 Sift for Windows
-Public preview 0.5.0  |  x64  |  28 December 2026
+Public preview 0.6.0  |  x64  |  28 December 2026
 
 Start
 
@@ -11,7 +11,11 @@ For the portable build, extract the entire ZIP to a folder and open Sift.exe. Ke
 
 The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or use your Windows account to sign you into websites.
 
-What changed in 0.5.0
+What changed in 0.6.0
+
+Press Ctrl+Shift+E or select the puzzle piece to manage extensions. Press Ctrl+Alt+B for the new media blocking options. Press Ctrl+O to read local files and Ctrl+F to search a PDF. Select the pencil on a start page to change the background, choose Search only or add up to six website shortcuts. These shortcuts stay out of private tabs.
+
+Menus and Windows defaults
 
 Click the three dots, press Alt+F or press F10. Click a group to see its actions, then use Back or Left to return. Escape closes the menu. Click any tab or toolbar button to go there directly from a side panel. Settings groups controls under General, Tabs, Privacy and Tools. Its search field looks through every group.
 
@@ -27,15 +31,21 @@ Click × on a tab, middle-click it or use Ctrl+W. Right-click to duplicate, pin 
 
 The Home button opens a fresh tab or your chosen page from Settings > Home page. Right-click a website address to copy it or paste another address. Click the star to bookmark the page. Open Bookmarks to add, edit or remove entries. Ctrl+Shift+D saves regular website tabs from this Space.
 
-Use the three-dot menu > Page tools for Find, Zoom and Print. Find also works in text view and plain text files. Use Ctrl+P to print a full webpage or an HTML preview. Keyboard zoom on websites changes document scale and works separately from the web engine's mouse wheel zoom. Exit full screen with F11 or move the pointer to the top center and click the exit button.
+Use the three-dot menu > Page tools for Find, Zoom and Print. Find also works in text view, plain text files and PDFs with embedded text. Use Ctrl+P to print a full webpage or an HTML preview. Keyboard zoom on websites changes document scale and works separately from the web engine's mouse wheel zoom. Exit full screen with F11 or move the pointer to the top center and click the exit button.
 
 Local files
 
 Press Ctrl+O or choose Open files from the three-dot menu. You can select several files at once. To drag and drop from Explorer, use Sift's sidebar or the blank part of a new tab. Each accepted file gets a tab. Sift opens up to 32 per batch and reads each file when you select its tab.
 
-Use the arrows, page number box and zoom controls for PDFs. Select Fit to reset the zoom. Images have the same zoom controls. Media files open paused and use the Windows codecs available on this PC. Sift supports common formats such as JPEG, PNG, WebP, GIF, MP4, WebM, MP3, M4A, WAV and FLAC. Some formats need additional Windows codecs. Password-protected PDFs and online-only files may not open.
+DOCX and EPUB files open as local text previews. Select Contents to filter headings and jump to a section, when headings are available. Use Ctrl+F to search the entire document. Sift lays out English and Arabic paragraphs separately. Previews omit original formatting and images. Protected documents and files over 128 MB are unsupported.
 
-Text files and offline HTML previews can be up to 8 MB. Sift leaves out scripts, forms and external resources. It shows text for large HTML previews or if WebView2 is unavailable. A local tab keeps its file path in memory. Sift excludes it from history, bookmarks, tab restore and recently closed tabs. Use Ctrl+R to read the file again.
+Scroll through a PDF, press Page Up or Page Down, or type a page number and press Enter. The percentage button opens zoom, fit and rotation options. You can drag to pan and double-click for actual size. R rotates a focused image or PDF.
+
+Press Ctrl+F in a PDF to search its text. Use Enter or Shift+Enter to move between matches. The page icon reveals selectable text and the copy icon copies the current page’s text. Closing search releases this text from memory. Text order and spacing depend on the PDF. Scans without embedded text cannot be searched. Text search works locally on PDFs up to 128 MB, 10,000 pages, 200,000 characters per page and 8 million characters overall. The results list stops at 10,000 matches.
+
+Media files open paused. Use playback speed, repeat and skip in the toolbar. Playback depends on the Windows codecs available on this PC. Sift supports common formats such as JPEG, PNG, WebP, GIF, MP4, WebM, MP3, M4A, WAV and FLAC. Some formats need additional Windows codecs. Password-protected PDFs and online-only files may not open.
+
+Text files and offline HTML previews can be up to 8 MB. Use Wrap to toggle wrapping and Source to inspect the original HTML as text. Sift leaves out scripts, forms and external resources. It shows text for large HTML previews or if WebView2 is unavailable. A local tab keeps its file path in memory. Sift excludes it from history, bookmarks, tab restore and recently closed tabs. Use Ctrl+R to read the file again.
 
 Downloads
 
@@ -57,7 +67,15 @@ New tabs open with one search field. Select the icon inside the search field for
 
 Open the three-dot menu for profiles, bookmarks, history, downloads, extensions and updates.
 
-Use Ctrl+Alt+B for HaramBlur. Select Install HaramBlur for the regular profile. Reload regular tabs and check that it is working. Detection is imperfect and requires Chrome features that WebView2 may lack. You can choose Blur media or Hide media in the same panel for common image and video elements in regular and private tabs. This separate option affects all such elements and does not recognize people. Some images, backgrounds or frames can escape it. Choose Off to reverse it. Reload open pages to refresh embedded content.
+Extensions
+
+Press Ctrl+Shift+E. Open HaramBlur, uBlock Origin or NoMusic for individual settings. To import a compatible Chrome extension, choose a ZIP or the unpacked Manifest V3 folder supplied by its developer. Check every permission and site before selecting Add extension. Only use code you trust and have permission to use. Select a listed import to view its permissions, enable, disable, remove or open its options and popup where available. Reload open sites to apply changes. To update an imported extension, remove the old copy and review the new one.
+
+Extensions work only in regular web tabs of the chosen profile. Some Chrome APIs, popups and active-tab actions are unavailable in WebView2. Sift cannot install directly from the Chrome Web Store or import CRX files. Never give an extension access to pages you would not trust it to read.
+
+Press Ctrl+Alt+B. Under Detected items, choose Original to keep HaramBlur’s own settings, Blur to choose Sift’s blur strength, or Block for a solid black cover. This requires HaramBlur installed and enabled. Reload regular tabs after installing it and use Open detection settings for its own controls. Detection may fail or miss images. A cover does not stop media from loading or playing audio.
+
+Under All media, Blur, Hide and Block work independently of detection, including on private web pages. Block also stops new image and media requests, including audio. Some streams, backgrounds and frames can get through. Choose Off and reload to restore media.
 
 Ctrl+Shift+P opens your installed iCloud Passwords app. Unlock it with Apple’s own controls. Return to Sift to fill a login manually. Sift does not connect to the Apple account itself.
 
@@ -89,6 +107,7 @@ Classic uses Manifest V2. Consumer Edge has retired support for it, so WebView2 
 
 Useful keys
 
+Ctrl+Shift+E  Manage extensions
 Ctrl+Alt+F  NoMusic
 Ctrl+Alt+B  HaramBlur and media cover
 Ctrl+Shift+P  Open iCloud Passwords

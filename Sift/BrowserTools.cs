@@ -113,14 +113,21 @@ internal sealed partial class BrowserWindow
     }
     void BookmarkEditor(Link? editing) => EditLink(editing, false);
     void HomeEditor() => EditLink(null, true);
-    void EditLink(Link? editing, bool home)
+    void ShortcutEditor(Link? editing) => EditLink(editing, false, true);
+    void EditLink(Link? editing, bool home, bool shortcut = false)
     {
-        var headline = home ? "Home page" : editing == null ? "New bookmark" : "Edit bookmark";
+        string kind = shortcut ? "shortcut" : "bookmark";
+        var headline = home ? "Home page" : (editing == null ? "New " : "Edit ") + kind;
+        var entries = shortcut ? state.Shortcuts : state.Bookmarks;
         var body = Stack(12);
         body.Padding = new(22);
         var top = GridOf([Star(), Auto]);
         top.Add(Text(headline, 19, Ink, true));
-        void BackToPanel() => ShowPanel(home ? "Settings" : "Bookmarks");
+        void BackToPanel()
+        {
+            if (shortcut) ShowStartOptions();
+            else ShowPanel(home ? "Settings" : "Bookmarks");
+        }
         top.Add(Tool("\uE711", "Cancel", BackToPanel), 1);
         body.Children.Add(top);
         var url = new TextBox
@@ -151,21 +158,21 @@ internal sealed partial class BrowserWindow
                 status.Visible(true);
                 return;
             }
-            if (home) state.HomePage = dest!;
+            if (home) { state.HomePage = dest!; RenderBar(); }
             else
             {
-                if (state.Bookmarks.Any(b => b != editing && b.Url == dest))
+                if (entries.Any(b => b != editing && b.Url == dest) || (shortcut && editing == null && entries.Count >= 6))
                 {
-                    status.Text = "That address is already bookmarked.";
+                    status.Text = shortcut ? "Choose a new address and leave space for it on the start page." : "That address is already bookmarked.";
                     status.Visible(true);
                     return;
                 }
                 var name = Navigation.Clean(title.Text);
                 var entry = new Link(name.Length == 0 ? Navigation.Authority(dest) : name, dest!, editing?.When ?? DateTimeOffset.Now);
-                int index = editing == null ? -1 : state.Bookmarks.IndexOf(editing);
-                if (index < 0) state.Bookmarks.Insert(0, entry);
-                else state.Bookmarks[index] = entry;
-                if (state.ShowRecent) RefreshBlanks();
+                int index = editing == null ? -1 : entries.IndexOf(editing);
+                if (index < 0) entries.Insert(shortcut ? entries.Count : 0, entry);
+                else entries[index] = entry;
+                if (shortcut || state.ShowRecent) RefreshBlanks();
                 RenderBar();
             }
             Save(true);

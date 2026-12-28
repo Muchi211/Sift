@@ -42,6 +42,7 @@ internal sealed partial class BrowserWindow
         }
         Bind(Key.F, alt, MainMenu, "Browser menu");
         Bind(Key.F10, 0, MainMenu);
+        Bind(Key.E, ctrl | shift, ShowAddons, "Manage extensions");
         Bind(Key.F, ctrl | alt, ShowNoMusic, "NoMusic");
         Bind(Key.B, ctrl | alt, ShowHaramBlur, "HaramBlur");
         Bind(Key.P, ctrl | shift, OpenPasswords, "Open iCloud Passwords");

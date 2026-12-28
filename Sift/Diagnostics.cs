@@ -41,6 +41,14 @@ internal sealed partial class BrowserWindow
             Verify("Microsoft component terms are bundled for offline review", App.ComponentTerms().Length > 10000);
             Verify("WinUI window attached", root.IsLoaded && root.ActualHeight > 0 && root.ActualWidth > 0);
             App.TraceCheck($"Root {root.ActualWidth} x {root.ActualHeight}");
+            if (Environment.GetEnvironmentVariable("SIFT_TEST_WEBVIEW") == "1")
+            {
+                App.TraceCheck("Runtime " + CoreWebView2Environment.GetAvailableBrowserVersionString());
+                await MediaTests(Verify);
+                await AddonTests(Verify);
+                await AddonRuntimeTests(Verify);
+                return;
+            }
             state.PrivateByDefault = true;
             NewTab();
             var testPrivate = Current;
@@ -74,7 +82,7 @@ internal sealed partial class BrowserWindow
                 originalInput.Text = "";
             }
             var menu = BrowserMenu();
-            Verify("Browser menu groups tools and includes updates", menu.Items.Any(s => s.Text == "Extensions" && s.Child?.Items.Count == 3) && menu.Items.Any(i => i.Text == "Check for updates"));
+            Verify("Browser menu groups tools and includes updates", menu.Items.Any(s => s.Text == "Extensions" && s.Child?.Items.Any(item => item.Text.StartsWith("Manage extensions")) == true) && menu.Items.Any(i => i.Text == "Check for updates"));
             NewTab("", false);
             Verify("Regular sign-in tab allowed alongside private tab", !Current.Private && Here.Tabs.Contains(testPrivate));
             CloseTab(Current);
@@ -87,6 +95,9 @@ internal sealed partial class BrowserWindow
             await PageToolTests(Verify);
             await WindowsDefaultTests(Verify);
             await FileTests(Verify);
+            await DocumentTests(Verify);
+            await MediaTests(Verify);
+            await AddonTests(Verify);
             var initial = Current;
             var web = pages[initial.Id];
             ShowAddress();
@@ -227,9 +238,10 @@ internal sealed partial class BrowserWindow
             }
             Verify("Dark palette", Night);
             await Capture("night");
+            var beforeExtensions = extensionView;
             ShowExtensions();
             await Capture("extensions");
-            Verify("Extension panel starts without installing anything", overlay == "Extensions" && installed == null && extensionView == null);
+            Verify("Extension panel starts without installing anything", overlay == "Extensions" && installed == null && extensionView == beforeExtensions);
             Dismiss();
             ConnectionPanel();
             await Capture("connection");
@@ -348,7 +360,7 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 5, 0));
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 6, 0));
             {
                 var originalTab = Current;
                 NoteRelease(InstalledVersion);
@@ -394,6 +406,8 @@ internal sealed partial class BrowserWindow
             Verify("Privacy notice and upstream license", overlay == "Notices" && File.Exists(Path.Combine(AppContext.BaseDirectory, "Notices", "Sift.txt")) &&
                 File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Notices", "LICENSE-Search.txt")).Contains("Copyright (c) 2026 Office Commun"));
             Dismiss();
+            if (unavailable == 0) await AddonRuntimeTests(Verify);
+            else App.TraceCheck("UNAVAILABLE Live MV3 registration and options require WebView2.");
             MeasureTabSwitches();
         }
         catch (Exception ex) { App.TraceCheck("FAIL " + ex); bad++; }

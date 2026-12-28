@@ -31,7 +31,7 @@ internal sealed partial class BrowserWindow
     readonly List<Button> menuButtons = [];
     FrameworkElement? menuAnchor;
     bool MenuOpen => menuAnchor != null;
-    bool ModalSheet => overlay is "Space" or "Profile editor" or "Edit link" or "Close warning";
+    bool ModalSheet => overlay is "Space" or "Profile editor" or "Edit link" or "Close warning" or "Review extension" or "Remove extension";
     static bool InTree(DependencyObject? source, UIElement parent)
     {
         while (source is UIElement current)
@@ -121,6 +121,7 @@ internal sealed partial class BrowserWindow
         {
             if (e.OriginalSource is not DependencyObject origin || InTree(origin, menuSurface)) return;
             if (menuAnchor != null && !InTree(origin, menuAnchor)) CloseMenu();
+            if (overlay == "Add-ons" && InTree(origin, addonButton)) return;
             if (overlay != null && !ModalSheet && !InTree(origin, sheet) && InTree(origin, layout))
                 Dismiss(false);
         }), true);

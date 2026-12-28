@@ -19,26 +19,49 @@ internal sealed class FileView : IDisposable
     internal WebView2? Html;
     internal IRandomAccessStream? Stream;
     internal PdfDocument? Pdf;
+    internal FileStream? DocumentSource;
     internal string? Error;
     internal bool Closed;
-    internal uint Page;
+    internal Action? PageChanged;
+    uint page;
+    internal uint Page
+    {
+        get => page;
+        set
+        {
+            if (page == value) return;
+            page = value;
+            PageChanged?.Invoke();
+        }
+    }
     internal Func<uint, Task>? Turn;
-    internal Action? Repaint;
+    internal BrowserWindow.VisualReader? Reader;
+    internal readonly StackPanel Tools = Stack(2, true);
+    internal bool WrapText = true;
     internal Action<int>? ZoomBy;
     internal Func<double>? Scale;
     internal string? PlainText;
+    internal CancellationTokenSource? ReadingDocument;
     internal readonly Border FindSlot = new();
     internal Func<int, int, (TextBlock Block, int Offset)>? RevealText;
     internal void CloseHtml()
     {
-        try { Html?.Close(); } catch { }
+        var html = Html;
         Html = null;
+        try { html?.Close(); } catch { }
     }
     public void Dispose()
     {
+        if (Closed) return;
         Closed = true;
+        ReadingDocument?.Cancel();
+        ReadingDocument?.Dispose();
+        ReadingDocument = null;
+        PageChanged = null;
         Turn = null;
-        Repaint = null;
+        Reader?.Dispose();
+        Reader = null;
+        Tools.Children.Clear();
         ZoomBy = null;
         Scale = null;
         PlainText = null;
@@ -49,6 +72,8 @@ internal sealed class FileView : IDisposable
         try { Source?.Dispose(); } catch { }
         try { Stream?.Dispose(); } catch { }
         Stream = null;
+        DocumentSource?.Dispose();
+        DocumentSource = null;
         Source = null;
         Player = null;
         Video = null;
@@ -61,6 +86,7 @@ internal sealed partial class BrowserWindow
     bool choosingFiles;
     static string FileGlyph(string path) => LocalFiles.Kind(path) switch
     {
+        FileKind.Document => "\uE736",
         FileKind.Pdf => "\uEA90",
         FileKind.Image => "\uEB9F",
         FileKind.Audio => "\uE767",
@@ -123,7 +149,7 @@ internal sealed partial class BrowserWindow
         var accepted = paths.Where(LocalFiles.CanView).Take(32).ToArray();
         if (accepted.Length == 0)
         {
-            Notify("Choose a local PDF, image, video, audio, HTML or text file.");
+            Notify("Choose a PDF, DOCX, EPUB, image, media, HTML or text file on a local drive.");
             return;
         }
         Dismiss(false);
@@ -171,26 +197,62 @@ internal sealed partial class BrowserWindow
         page.Loading = true;
         bool Live() => !quitting && page.File == view && !view.Closed && !page.Disposed;
         var frame = GridOf(null, [Auto, Auto, Star()]);
-        var bar = frame.Add(GridOf([Auto, Star(), Auto, Auto]));
+        var bar = frame.Add(GridOf([Star(), Auto, Star()]));
         bar.BorderBrush = Line;
         bar.BorderThickness = new(0, 0, 0, 1);
-        bar.Padding = new(13, 5, 8, 5);
-        bar.Add(Icon(FileGlyph(path), 15, Accent));
-        var meta = bar.Add(Text(page.Tab.Label, 12.5, Ink, true), 1);
-        meta.Margin = new(9, 0, 12, 0);
-        Name(meta, page.Tab.Label);
-        bar.Add(Tool("\uE838", "Show in folder", () => RevealFile(path)), 2);
-        bar.Add(Tool("\uE8E5", "Open files  Ctrl+O", ChooseFiles), 3);
+        bar.Padding = new(10, 6, 10, 6);
+        var info = bar.Add(GridOf([Auto, Star()]));
+        info.Margin = new(3, 0, 12, 0);
+        info.Add(Icon(FileGlyph(path), 18, Accent));
+        var labels = info.Add(Stack(), 1);
+        labels.VerticalAlignment = V.Center;
+        labels.Margin = new(10, 0, 0, 0);
+        labels.Children.Add(Text(page.Tab.Label, 13, Ink, true));
+        Name(info, page.Tab.Label);
+        var meta = Text("Opening…", 11, Muted);
+        labels.Children.Add(meta);
+        var commands = bar.Add(Scroller(view.Tools, true), 1);
+        commands.HorizontalContentAlignment = H.Center;
+        commands.VerticalAlignment = V.Center;
+        commands.IsTabStop = false;
+        var actions = bar.Add(Stack(3, true), 2);
+        actions.HorizontalAlignment = H.Right;
+        actions.VerticalAlignment = V.Center;
+        var findPdf = Tool("\uE721", "Find and copy PDF text  Ctrl+F", () =>
+        {
+            FocusPane(page.Tab);
+            if (pdfFind?.Page == page) DismissFind();
+            else FindOnPage();
+        });
+        findPdf.Visible(false);
+        actions.Children.Add(findPdf);
+        var folder = Tool("\uE838", "Show in folder", () => RevealFile(path));
+        var open = Tool("\uE8E5", "Open files  Ctrl+O", ChooseFiles);
+        actions.Children.Add(folder);
+        actions.Children.Add(open);
+        void FitCommands()
+        {
+            // Keep every command reachable even in a narrow split pane.
+            var w = bar.ActualWidth;
+            bool compact = w < 760 && view.Tools.Children.Count != 0;
+            info.Visible(!compact);
+            bar.ColumnDefinitions[0].Width = compact ? Px(0) : Star();
+            bar.ColumnDefinitions[1].Width = compact ? Star() : Auto;
+            bar.ColumnDefinitions[2].Width = compact || view.Tools.Children.Count == 0 ? Auto : Star();
+            findPdf.Visible(view.Pdf != null && w >= 325);
+            open.Visible(w >= 530);
+            folder.Visible(w >= (view.Pdf != null ? 485 : 430));
+        }
+        bar.SizeChanged += (_, _) => FitCommands();
+        view.Tools.SizeChanged += (_, _) => FitCommands();
         frame.Add(view.FindSlot, 0, 1);
         var area = frame.Add(GridOf(), 0, 2);
-        area.Add(new ProgressRing { Width = 26, Height = 26, IsActive = true });
-        view.Repaint = () =>
-        {
-            bar.BorderBrush = Line;
-            meta.Foreground = Ink;
-            frame.Background = Ground;
-        };
-        view.Repaint();
+        var pending = area.Add(Stack(14));
+        pending.VerticalAlignment = V.Center;
+        pending.HorizontalAlignment = H.Center;
+        pending.Children.Add(new ProgressRing { Width = 26, Height = 26, IsActive = true });
+        pending.Children.Add(Text("Opening file…", 13, Muted));
+        frame.Background = Ground;
         page.Content(frame);
         Changed();
         void Error(string message)
@@ -198,17 +260,27 @@ internal sealed partial class BrowserWindow
             if (!Live())
                 return;
             view.Error = message;
+            // Release the stream so the file can be fixed or replaced before retry.
+            view.Dispose();
+            meta.Text = "Unavailable";
             page.Loading = page.Playing = false;
             var box = Stack(11);
             box.MaxWidth = 430;
             box.VerticalAlignment = V.Center;
             box.HorizontalAlignment = H.Center;
             box.Margin = new(22);
-            box.Children.Add(Text("Could not open file", 21, Ink, true));
+            var icon = Icon(FileGlyph(path), 28, Warning);
+            icon.HorizontalAlignment = H.Left;
+            box.Children.Add(icon);
+            box.Children.Add(Text("Could not open " + page.Tab.Label, 20, Ink, true));
             box.Children.Add(Prose(message, 14));
-            box.Children.Add(LabelButton("Open another file", ChooseFiles, true));
+            var choices = Stack(8, true);
+            choices.Margin = new(0, 6, 0, 0);
+            choices.Children.Add(LabelButton("Try again", () => _ = LoadFile(page), true));
+            choices.Children.Add(LabelButton("Open files", ChooseFiles));
+            box.Children.Add(choices);
             area.Children.Clear();
-            area.Add(box);
+            area.Add(Scroller(box));
             Changed();
         }
         try
@@ -220,8 +292,17 @@ internal sealed partial class BrowserWindow
             var kind = LocalFiles.Kind(path);
             var length = new FileInfo(path).Length;
             var detail = LocalFiles.Size(length);
-            meta.Text = page.Tab.Label + "    ·    " + detail;
-            if (kind is FileKind.Text or FileKind.Html)
+            meta.Text = Path.GetExtension(path).TrimStart('.').ToUpperInvariant() + "  ·  " + detail;
+            if (kind == FileKind.Document)
+            {
+                view.ReadingDocument = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                var token = view.ReadingDocument.Token;
+                var book = await Task.Run(() => DocumentPreview.Read(path, token), token);
+                if (!Live()) return;
+                meta.Text = Path.GetExtension(path).TrimStart('.').ToUpperInvariant() + "  ·  Text preview";
+                DisplayDocument(area, page, view, book);
+            }
+            else if (kind is FileKind.Text or FileKind.Html)
             {
                 var value = await Task.Run(() => LocalFiles.ReadText(path));
                 if (!Live())
@@ -233,14 +314,14 @@ internal sealed partial class BrowserWindow
                     var preview = await Task.Run(() => LocalFiles.Html(value));
                     if (!Live())
                         return;
-                    meta.Text = page.Tab.Label + "    ·    Offline HTML";
-                    await DisplayHtml(area, view, preview, value, meta, page.Tab.Label);
+                    meta.Text = "Offline HTML  ·  " + detail;
+                    await DisplayHtml(area, view, preview, value, meta);
                 }
             }
             else
             {
-                var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous)
-                    .AsRandomAccessStream();
+                var openFile = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
+                var stream = openFile.AsRandomAccessStream();
                 if (!Live())
                 {
                     stream.Dispose();
@@ -250,7 +331,20 @@ internal sealed partial class BrowserWindow
                 switch (kind)
                 {
                     case FileKind.Pdf:
-                        await DisplayPdf(area, view);
+                        view.DocumentSource = openFile;
+                        PdfDocument doc;
+                        try { doc = await PdfDocument.LoadFromStreamAsync(stream); }
+                        catch { throw new InvalidDataException("Windows could not read the PDF. The document may be damaged or require a password."); }
+                        if (!Live()) return;
+                        if (doc.PageCount == 0) throw new InvalidDataException("This PDF has no pages.");
+                        view.Pdf = doc;
+                        FitCommands();
+                        using (var first = doc.GetPage(0))
+                        {
+                            var size = first.Size;
+                            view.Reader = new VisualReader(this, area, view, size.Width, size.Height);
+                        }
+                        await view.Reader.Start();
                         break;
                     case FileKind.Image:
                         var decoder = await BitmapDecoder.CreateAsync(stream);
@@ -268,8 +362,9 @@ internal sealed partial class BrowserWindow
                         stream.Seek(0);
                         await source.SetSourceAsync(stream);
                         if (!Live()) return;
-                        meta.Text = page.Tab.Label + $"    ·    {w} × {h}    ·    " + detail;
-                        Picture(area, view, source);
+                        meta.Text = $"{w} × {h}  ·  " + detail;
+                        view.Reader = new VisualReader(this, area, view, w, h, source);
+                        await view.Reader.Start();
                         break;
                     case FileKind.Audio:
                     case FileKind.Video:
@@ -278,6 +373,7 @@ internal sealed partial class BrowserWindow
                 }
             }
         }
+        catch (OperationCanceledException) when (!Live()) { }
         catch (InvalidDataException error) { Error(error.Message); }
         catch (Exception ex)
         {
@@ -293,28 +389,65 @@ internal sealed partial class BrowserWindow
             }
         }
     }
-    void DisplayText(Grid area, FileView view, string value, string note = "")
+    Border FileDivider() => new() { Width = 1, Background = Line, Margin = new(6, 6, 6, 6) };
+    Button FileZoom(FileView view, Action click, string label)
+    {
+        view.Tools.Children.Add(Tool("\uE71F", "Zoom out  Ctrl+−", () => view.ZoomBy?.Invoke(-1), 30));
+        var percent = Clickable("100%", label, click, 30);
+        percent.FontSize = 12;
+        percent.MinWidth = 54;
+        percent.Background = Tile;
+        view.Tools.Children.Add(percent);
+        view.Tools.Children.Add(Tool("\uE8A3", "Zoom in  Ctrl++", () => view.ZoomBy?.Invoke(1), 30));
+        return percent;
+    }
+    void DisplayText(Grid area, FileView view, string value, LocalFiles.Preview? article = null)
     {
         area.Children.Clear();
-        var wrap = area.Add(GridOf(null, [Auto, Star()]));
-        var line = wrap.Add(Text(note, 12, Muted));
-        line.Margin = new(18, 10, 18, 0);
-        line.Visible(note != "");
-        var body = Stack(0);
-        body.Margin = new(24, 18, 24, 26);
-        var scroll = wrap.Add(Scroller(body), 0, 1);
+        var body = Stack();
+        body.Margin = new(28, article == null ? 24 : 42, 28, 32);
+        var scroll = area.Add(Scroller(body));
+        scroll.SizeChanged += (_, e) => body.MinWidth = Math.Clamp(e.NewSize.Width - 56, 0, article == null ? 960 : 800);
         var blocks = new List<(TextBlock Block, int Start)>();
         double scale = 1;
         view.PlainText = value;
         view.Scale = () => scale;
+        var zoom = FileZoom(view, () => view.ZoomBy?.Invoke(0), "Reset zoom  Ctrl+0");
+        view.Tools.Children.Add(FileDivider());
+        Button wrap = null!;
+        wrap = Clickable("Wrap", "Wrap long lines", ToggleWrap, 30);
+        wrap.FontSize = 13;
+        view.Tools.Children.Add(wrap);
+        view.Tools.Children.Add(Tool("\uE721", "Find in file  Ctrl+F", FindOnPage));
+        void ToggleWrap()
+        {
+            view.WrapText = !view.WrapText;
+            ApplyWrap();
+        }
+        void ApplyWrap()
+        {
+            bool on = view.WrapText;
+            wrap.Background = on ? ActiveTab : Clear;
+            wrap.Foreground = on ? Accent : Ink;
+            Name(wrap, on ? "Wrap long lines · On" : "Wrap long lines · Off");
+            scroll.HorizontalScrollBarVisibility = on ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+            scroll.HorizontalScrollMode = on ? ScrollMode.Disabled : ScrollMode.Enabled;
+            body.MaxWidth = on ? (article == null ? 960 : 800) : double.PositiveInfinity;
+            foreach (var (block, _) in blocks)
+                block.TextWrapping = on ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        }
+        ApplyWrap();
+        void SizeText(TextBlock block, int start)
+        {
+            bool heading = start == 0 && article?.HeadingLength > 0;
+            block.FontSize = (heading ? 31 : article == null ? 15 : 17) * scale;
+            block.LineHeight = (heading ? 40 : article == null ? 23 : 28) * scale;
+        }
         view.ZoomBy = direction =>
         {
             scale = ZoomStep(scale, direction);
-            foreach (var (block, _) in blocks)
-            {
-                block.FontSize = 15 * scale;
-                block.LineHeight = 23 * scale;
-            }
+            zoom.Content = $"{Math.Round(scale * 100)}%";
+            foreach (var (block, start) in blocks) SizeText(block, start);
         };
         int at = 0;
         const int batch = 96000;
@@ -323,8 +456,9 @@ internal sealed partial class BrowserWindow
             var stop = Math.Min(value.Length, at + batch);
             while (at < stop)
             {
-                int end = Math.Min(at + 16000, value.Length);
-                if (end < value.Length)
+                bool heading = at == 0 && article?.HeadingLength > 0;
+                int end = heading ? article!.HeadingLength : Math.Min(at + 16000, value.Length);
+                if (!heading && end < value.Length)
                 {
                     int split = value.LastIndexOf('\n', end - 1, end - at);
                     if (split > at + 8000) end = split + 1;
@@ -334,18 +468,22 @@ internal sealed partial class BrowserWindow
                     end = target + length;
                 var text = Prose(value[at..end], 15 * scale, Ink);
                 text.IsTextSelectionEnabled = true;
+                text.TextWrapping = view.WrapText ? TextWrapping.Wrap : TextWrapping.NoWrap;
                 text.FlowDirection = Rtl(text.Text) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-                text.FontFamily = new FontFamily("Cascadia Mono, Consolas, Segoe UI");
-                text.LineHeight = 23 * scale;
+                if (article == null) text.FontFamily = new FontFamily("Cascadia Mono, Consolas, Segoe UI");
+                if (heading) text.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                SizeText(text, at);
                 body.Children.Add(text);
                 blocks.Add((text, at));
                 at = end;
             }
             if (at < value.Length)
             {
-                var next = LabelButton("Load more text", () => { });
-                next.Click += (_, _) => { body.Children.Remove(next); MoreText(); };
-                body.Children.Add(next);
+                body.Children.Add(LabelButton("Next section", () =>
+                {
+                    WindowAt(at);
+                    scroll.ChangeView(0, 0, null, true);
+                }));
             }
         }
         // Jump straight to a distant match without constructing a TextBlock tree for the
@@ -357,7 +495,7 @@ internal sealed partial class BrowserWindow
             if (start > 0 && char.IsLowSurrogate(value[start])) start--;
             at = start;
             if (start > 0)
-                body.Children.Add(LabelButton("Load previous text", () =>
+                body.Children.Add(LabelButton("Previous section", () =>
                 {
                     WindowAt(Math.Max(0, start - batch + 16000));
                     scroll.ChangeView(null, 0, null, true);
@@ -378,18 +516,32 @@ internal sealed partial class BrowserWindow
             return (block, index - start);
         };
         WindowAt(0);
-        var prior = view.Repaint;
-        view.Repaint = () => { prior?.Invoke(); line.Foreground = Muted; foreach (var (block, _) in blocks) block.Foreground = Ink; };
+        if (value.Length == 0) body.Children.Add(Text("This file is empty.", 15, Muted));
     }
-    async Task DisplayHtml(Grid area, FileView view, LocalFiles.Preview preview, string source, TextBlock meta, string name)
+    async Task DisplayHtml(Grid area, FileView view, LocalFiles.Preview preview, string source, TextBlock meta)
     {
-        void TextFallback()
+        void ShowText(bool raw, bool canPreview)
         {
             if (view.Closed) return;
+            if (ToolPage?.File == view) DismissFind();
             view.CloseHtml();
-            meta.Text = name + "    ·    HTML in text view";
-            DisplayText(area, view, preview.Text.Length > 0 ? preview.Text : source, "Offline preview  ·  Scripts and remote content are off");
+            view.Tools.Children.Clear();
+            meta.Text = raw ? "HTML source" : "Offline HTML  ·  Text only";
+            DisplayText(area, view, raw ? source : preview.Text, raw ? null : preview);
+            view.Tools.Children.Add(FileDivider());
+            view.Tools.Children.Add(Clickable(raw ? "Preview" : "Source", raw ? "Show offline preview" : "View HTML source", () =>
+            {
+                if (raw && canPreview) _ = DisplayHtml(area, view, preview, source, meta);
+                else ShowText(!raw, false);
+            }, 30));
         }
+        void TextFallback() => ShowText(false, false);
+        if (ToolPage?.File == view) DismissFind();
+        view.Tools.Children.Clear();
+        view.Scale = null;
+        view.ZoomBy = null;
+        view.RevealText = null;
+        view.PlainText = null;
         if (preview.Markup == null)
         {
             TextFallback();
@@ -397,6 +549,7 @@ internal sealed partial class BrowserWindow
         }
         try
         {
+            meta.Text = "Offline HTML  ·  No scripts";
             var env = await Engine().WaitAsync(TimeSpan.FromSeconds(10), lifetime.Token);
             if (view.Closed) return;
             var options = env.CreateCoreWebView2ControllerOptions();
@@ -436,142 +589,14 @@ internal sealed partial class BrowserWindow
                     DispatcherQueue.TryEnqueue(() => { if (view.Html == control) TextFallback(); });
             };
             core.NavigateToString(preview.Markup);
+            view.Tools.Children.Add(Tool("\uE721", "Find in preview  Ctrl+F", FindOnPage));
+            view.Tools.Children.Add(Tool("\uE749", "Print preview  Ctrl+P", PrintPage));
+            view.Tools.Children.Add(FileDivider());
+            view.Tools.Children.Add(Clickable("Source", "View HTML source", () => ShowText(true, true), 30));
         }
         catch { TextFallback(); }
     }
 
-    (Image Image, ScrollViewer Scroll, StackPanel Tools) Picture(Grid area, FileView view, BitmapImage? source = null)
-    {
-        area.Children.Clear();
-        var wrap = area.Add(GridOf(null, [Auto, Star()]));
-        var tools = Stack(3, true);
-        wrap.Add(Scroller(tools, true));
-        tools.HorizontalAlignment = H.Center;
-        tools.Margin = new(0, 5, 0, 5);
-        var image = new Image { Source = source, Stretch = Stretch.Uniform, HorizontalAlignment = H.Center, VerticalAlignment = V.Center };
-        var holder = GridOf();
-        holder.Add(image);
-        var scroll = wrap.Add(new ScrollViewer
-        {
-            Content = holder, ZoomMode = ZoomMode.Enabled, MinZoomFactor = 1, MaxZoomFactor = 6,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Enabled,
-            HorizontalContentAlignment = H.Center, VerticalContentAlignment = V.Center,
-            Background = Tile
-        }, 0, 1);
-        bool viewIsImage = source != null;
-        void FitImage()
-        {
-            holder.Width = Math.Max(1, scroll.ActualWidth - 2);
-            holder.Height = Math.Max(1, scroll.ActualHeight - 2);
-            if (image.Source is not BitmapImage bitmap || bitmap.PixelWidth == 0 || bitmap.PixelHeight == 0) return;
-            double scale = Math.Max(.0001, Math.Min((holder.Width - 16) / bitmap.PixelWidth, (holder.Height - 16) / bitmap.PixelHeight));
-            if (viewIsImage && bitmap.PixelWidth < 32 && bitmap.PixelHeight < 32)
-                scale = Math.Min(64, scale);
-            image.Width = bitmap.PixelWidth * scale;
-            image.Height = bitmap.PixelHeight * scale;
-        }
-        scroll.SizeChanged += (_, _) => FitImage();
-        image.RegisterPropertyChangedCallback(Image.SourceProperty, (_, _) => FitImage());
-        image.ImageOpened += (_, _) => FitImage();
-        var zoom = Clickable("Fit", "Fit to window", () => scroll.ChangeView(0, 0, 1, !MotionEnabled), 30);
-        zoom.MinWidth = 54;
-        scroll.ViewChanged += (_, _) => zoom.Content = scroll.ZoomFactor <= 1.005 ? "Fit" : $"{scroll.ZoomFactor:P0}";
-        void Zoom(float step)
-        {
-            float scale = Math.Clamp(scroll.ZoomFactor * step, 1, 6);
-            var ratio = scale / scroll.ZoomFactor;
-            double X(double offset, double size) => Math.Max(0, (offset + size / 2) * ratio - size / 2);
-            scroll.ChangeView(X(scroll.HorizontalOffset, scroll.ViewportWidth), X(scroll.VerticalOffset, scroll.ViewportHeight), scale, !MotionEnabled);
-        }
-        tools.Children.Add(Tool("\uE71F", "Zoom out", () => Zoom(.8f)));
-        tools.Children.Add(zoom);
-        tools.Children.Add(Tool("\uE8A3", "Zoom in", () => Zoom(1.25f)));
-        view.Scale = () => scroll.ZoomFactor;
-        view.ZoomBy = direction =>
-        {
-            if (direction == 0) scroll.ChangeView(0, 0, 1, !MotionEnabled);
-            else Zoom(direction > 0 ? 1.25f : .8f);
-        };
-        var repaint = view.Repaint;
-        view.Repaint = () => { repaint?.Invoke(); scroll.Background = Tile; };
-        return (image, scroll, tools);
-    }
-    async Task DisplayPdf(Grid area, FileView view)
-    {
-        PdfDocument doc;
-        try { doc = await PdfDocument.LoadFromStreamAsync(view.Stream); }
-        catch { throw new InvalidDataException("Windows could not read the PDF. The document may be damaged or require a password."); }
-        if (view.Closed) return;
-        if (doc.PageCount == 0) throw new InvalidDataException("This PDF has no pages.");
-        view.Pdf = doc;
-        var (image, scroll, tools) = Picture(area, view);
-        int serial = 0;
-        var jump = new TextBox { Width = 55, MinWidth = 40, MaxLength = 7, FontSize = 13, Padding = new(6, 4, 6, 4), TextAlignment = TextAlignment.Center };
-        Name(jump, "Page number, press Enter");
-        Button prev = null!, next = null!;
-        prev = Tool("\uE76B", "Previous page", () => { if (view.Page > 0) _ = Turn(view.Page - 1); });
-        next = Tool("\uE76C", "Next page", () => _ = Turn(view.Page + 1));
-        var number = Text("/ " + doc.PageCount, 13, Muted);
-        var rule = new Border { Width = 1, Background = Line, Margin = new(8, 5, 8, 5) };
-        tools.Children.Insert(0, prev);
-        tools.Children.Insert(1, jump);
-        tools.Children.Insert(2, number);
-        tools.Children.Insert(3, next);
-        tools.Children.Insert(4, rule);
-        async Task Turn(uint index)
-        {
-            if (view.Closed || index >= doc.PageCount) return;
-            int ticket = ++serial;
-            jump.Text = (index + 1).ToString();
-            prev.IsEnabled = next.IsEnabled = jump.IsEnabled = false;
-            try
-            {
-                using var page = doc.GetPage(index);
-                using var dest = new InMemoryRandomAccessStream();
-                var size = page.Size;
-                double scale = 2500 / Math.Max(1, Math.Max(size.Width, size.Height));
-                await page.RenderToStreamAsync(dest, new PdfPageRenderOptions
-                {
-                    DestinationWidth = (uint)Math.Clamp(size.Width * scale, 1, 2500),
-                    DestinationHeight = (uint)Math.Clamp(size.Height * scale, 1, 2500)
-                });
-                if (view.Closed || ticket != serial) return;
-                var bitmap = new BitmapImage();
-                dest.Seek(0);
-                await bitmap.SetSourceAsync(dest);
-                if (view.Closed || ticket != serial) return;
-                view.Page = index;
-                image.Source = bitmap;
-                scroll.ChangeView(0, 0, 1, true);
-            }
-            catch
-            {
-                if (view.Closed) return;
-                if (image.Source == null) throw new InvalidDataException("Windows could not display this PDF page.");
-                Notify("Could not display that page.");
-            }
-            finally
-            {
-                if (!view.Closed && ticket == serial)
-                {
-                    jump.IsEnabled = true;
-                    jump.Text = (view.Page + 1).ToString();
-                    prev.IsEnabled = view.Page > 0;
-                    next.IsEnabled = view.Page + 1 < doc.PageCount;
-                }
-            }
-        }
-        view.Turn = Turn;
-        jump.KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Enter) return;
-            e.Handled = true;
-            if (uint.TryParse(jump.Text, out var n) && n >= 1 && n <= doc.PageCount) _ = Turn(n - 1);
-            else jump.Text = (view.Page + 1).ToString();
-        };
-        await Turn(0);
-    }
     void PlayFile(Grid area, FileView view, PageState page, bool audio, Action<string> error)
     {
         var path = page.Tab.LocalPath!;
@@ -581,6 +606,11 @@ internal sealed partial class BrowserWindow
             AreTransportControlsEnabled = true, AutoPlay = false, Stretch = Stretch.Uniform
         };
         video.SetMediaPlayer(player);
+        var transport = video.TransportControls;
+        transport.IsPlaybackRateButtonVisible = transport.IsPlaybackRateEnabled = true;
+        transport.IsRepeatButtonVisible = transport.IsRepeatEnabled = true;
+        transport.IsSkipForwardButtonVisible = transport.IsSkipForwardEnabled = true;
+        transport.IsSkipBackwardButtonVisible = transport.IsSkipBackwardEnabled = true;
         if (audio)
         {
             video.MaxWidth = 720;
@@ -603,10 +633,13 @@ internal sealed partial class BrowserWindow
         area.Children.Clear();
         if (audio)
         {
-            var stack = area.Add(Stack(18));
+            area.Background = Tile;
+            var stack = area.Add(Stack(16));
             stack.VerticalAlignment = V.Center;
             stack.Margin = new(16);
-            stack.Children.Add(Icon("\uE767", 36, Accent));
+            stack.MaxWidth = 680;
+            stack.Children.Add(new Border { Width = 104, Height = 104, CornerRadius = new(26), Background = ActiveTab,
+                Child = Icon("\uE767", 42, Accent), HorizontalAlignment = H.Center });
             var title = Text(page.Tab.Label, 18, Ink, true);
             title.HorizontalAlignment = H.Center;
             stack.Children.Add(title);

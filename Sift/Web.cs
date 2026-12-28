@@ -307,7 +307,18 @@ internal sealed partial class BrowserWindow
         core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
         core.WebResourceRequested += (_, e) =>
         {
-            if (!Live() || !state.ShieldOn)
+            if (!Live())
+                return;
+            // This user preference is independent of the shield and its site exceptions.
+            if (state.MediaMask == 3 &&
+                e.ResourceContext is CoreWebView2WebResourceContext.Image or CoreWebView2WebResourceContext.Media &&
+                (e.Request.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                 e.Request.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+            {
+                e.Response = env.CreateWebResourceResponse(null, 204, "No Content", "Cache-Control: no-store");
+                return;
+            }
+            if (!state.ShieldOn)
                 return;
             string top = p.SiteHost;
             if (!Protects(p, top) || !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var dest)
@@ -316,8 +327,8 @@ internal sealed partial class BrowserWindow
             e.Response = env.CreateWebResourceResponse(null, 204, "No Content", "Cache-Control: no-store");
             p.Blocked++;
         };
-        if (state.MediaMask != 0)
-            await SetMask(p, state.MediaMask, false);
+        if (state.MediaMask != 0 || DetectionMode(p) != 0)
+            await SetMask(p, false);
     }
     async Task KeepRegularSession()
     {

@@ -62,8 +62,46 @@ internal sealed partial class BrowserWindow
             root.TransformToVisual(null).TransformPoint(Center(input)), root).FirstOrDefault(), input));
         check("Search options and engine choices respond", await Click(searchIcon) && MenuOpen &&
             await Click(Item(state.Engine)) && !MenuOpen);
-        check("Toolbar lets pointer input reach More, profile, appearance and downloads", new[] { more, profileButton, appearanceToggle, downloadButton }
+        Button? StartControl(string name) => Buttons(pages[Current.Id].Body).FirstOrDefault(b =>
+            AutomationProperties.GetName(b).StartsWith(name, StringComparison.Ordinal));
+        string oldStart = state.StartColor;
+        check("Customize start page opens from the pencil", await Click(StartControl("Customize start page")) &&
+            overlay == "Start page" && await Click(ControlNamed("Sage background")) && state.StartColor == "Sage");
+        check("Create a start page shortcut", await Click(ControlNamed("Add shortcut")) && overlay == "Edit link");
+        var fields = sheet.Child is ScrollViewer { Content: StackPanel form } ? form.Children.OfType<TextBox>().ToList() : [];
+        if (fields.Count == 2)
+        {
+            fields[0].Text = "Reference";
+            fields[1].Text = "https://example.invalid/";
+        }
+        check("Shortcut and color survive a profile reload", await Click(ControlNamed("Save")) &&
+            overlay == "Start page" && store.Load() is { StartColor: "Sage", Shortcuts.Count: 1 });
+        await Capture("start-options");
+        Dismiss();
+        await Layout();
+        check("Regular start page shows saved shortcut", ClickableAtCenter(StartControl("Reference")));
+        await Capture("start-links");
+        NewTab("", true);
+        await Layout();
+        check("Private start page has no profile shortcuts", StartControl("Reference") == null);
+        CloseTab(Current);
+        ShowStartOptions();
+        await Layout();
+        check("Search-only layout", await Click(ControlNamed("Layout")) && await Click(Item("Search only")) &&
+            state.SimpleStart && StartControl("Reference") == null);
+        check("Restoring essentials and deleting a shortcut updates profile", await Click(ControlNamed("Layout")) &&
+            await Click(Item("Essentials")) && await Click(ControlNamed("Remove Reference")) &&
+            !state.SimpleStart && store.Load().Shortcuts.Count == 0);
+        Dismiss();
+        state.StartColor = oldStart;
+        UpdateStartColor();
+        await Layout();
+        check("Toolbar lets pointer input reach More, profile, appearance and downloads", new[] { more, profileButton, appearanceToggle, downloadButton, addonButton }
             .All(b => ClickableAtCenter(b) && AcceptsInput(b)));
+        check("Toolbar opens Extensions and returns from HaramBlur", await Click(addonButton) && overlay == "Add-ons" &&
+            await Click(ControlNamed("HaramBlur")) && overlay == "HaramBlur" && await Click(ControlNamed("Extensions")) && overlay == "Add-ons");
+        Dismiss();
+        await Layout();
         check("Menu opens inside the browser window", await Click(more) && MenuOpen && levels.Count == 1);
         await Capture("menu");
         check("Every visible main menu action has an unobstructed center",

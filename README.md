@@ -1,6 +1,6 @@
 # Sift for Windows
 
-Sift 0.5.0 is an independent Windows browser preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. [Download the latest release](https://github.com/Muchi211/Sift/releases/latest). No account is needed.
+Sift 0.6.0 is an independent Windows browser preview based on Search by Office Commun. The Windows shell uses C#, WinUI 3 and Microsoft Edge WebView2. No macOS runtime, cloud service or API key is required. [Download the latest release](https://github.com/Muchi211/Sift/releases/latest). No account is needed.
 
 The setup ZIP contains the per-user Windows installer. Close Sift, extract the files, run the MSI and open Sift from Start. The portable version runs from its own extracted folder. Windows binaries are unsigned. The app separately verifies its update packages.
 
@@ -9,6 +9,13 @@ The setup ZIP contains the per-user Windows installer. Close Sift, extract the f
 **Website sign-ins.** Regular tabs are the default. They use the same local website profile after a tab closes. Persistent cookies can survive browser restarts until the site expires or revokes them. Sift never copies temporary cookies into permanent storage. Press Ctrl+Shift+N for a private tab. Sift history and tab restore start off.
 
 Read [Start-here.txt](Start-here.txt) for the controls, storage locations and current limitations. Treat the preview as experimental. WebView2 was detected on the build machine, but its page controller returned `0x8000FFFF` during isolated tests. The separate text reader did search the live web and open public pages. Full browsing, WebView2 site data isolation and extension execution need validation in a normal Windows desktop session.
+
+## New in 0.6.0
+
+- **Ctrl+Shift+E** opens Extensions. Review a local Manifest V3 ZIP or folder before adding it to this profile. The same panel opens individual controls for HaramBlur, NoMusic and uBlock Origin.
+- **Ctrl+Alt+B** opens the two media controls. Use **Detected items → Block** for a solid cover over items flagged by HaramBlur. **All media → Block** stops new image and media requests independently.
+- **Ctrl+O** opens the new continuous PDF and image viewer. **Ctrl+F** searches embedded PDF text. The page icon opens a selectable text view for the current page.
+- **Customize start page** is on the pencil button or in Settings. Choose a background, keep up to six local shortcuts or switch to Search only. Regular and private start pages share the layout. Private tabs omit all saved sites.
 
 ## Menus and Windows defaults
 
@@ -25,10 +32,12 @@ Press **Ctrl+K** to search tabs and tools. Type `dark`, `bookmarks` or `updates`
 - **Appearance.** Use the moon or sun in the toolbar, press **Ctrl+Shift+U**, or choose Light, Dark or System at the top of Settings. The choice is per profile. Compatible sites receive the preference. Some websites use their own colors.
 - **Tabs.** Use the visible ×, middle-click, **Ctrl+W** or **Ctrl+F4** to close a tab. **Ctrl+Shift+T** reopens a regular website. Right-click a tab for pinning, duplication and bulk close actions. Bulk close keeps pinned tabs, tabs in the other browsing mode and tabs with active website downloads. **Ctrl+T** keeps private tabs private. **Ctrl+N** always opens a regular tab.
 - **Navigation.** The Home button and **Alt+Home** use the page selected in Settings. The default opens a blank tab. Right-click the address for copy or paste and go. **Ctrl+Shift+L** copies the page address. The star toggles a bookmark. **Ctrl+Shift+D** bookmarks the regular web tabs in this Space.
-- **Page tools.** Use **Ctrl+F** to find text, **F3** and **Shift+F3** to move between matches, **Ctrl+P** for web print preview, and **Ctrl+plus**, **Ctrl+minus** or **Ctrl+0** for zoom. Full-page keyboard zoom adjusts document scale independently of WebView2's native wheel zoom. Reader and text-file search works locally. PDFs and images have dedicated zoom controls.
+- **Page tools.** Use **Ctrl+F** to find text, **F3** and **Shift+F3** to move between matches, **Ctrl+P** for web print preview, and **Ctrl+plus**, **Ctrl+minus** or **Ctrl+0** for zoom. Full-page keyboard zoom adjusts document scale independently of WebView2's native wheel zoom. Reader, PDF and text-file searches run locally. PDFs and images have dedicated zoom controls.
 - **Performance.** Sift reuses toolbar elements, tab controls, color brushes and the current single-pane layout. The app skips unchanged session writes and reuses the active site's hostname during request filtering. Animations follow Windows preferences and the Reduce animations switch. The WebView2 engine starts on demand.
 
-**Ctrl+Alt+B** opens HaramBlur. It uses the original project's 0.2.6 sources from [this revision](https://github.com/alganzory/HaramBlur/tree/f47000ef21d2c067e0c0290e96c14968b56d459c). The locally built content script is accompanied by its complete source and build instructions in [AddOns/HaramBlur](AddOns/HaramBlur/BUILD.txt). Sift checks the remaining runtime files on download before requesting registration in the regular profile. Chrome offscreen APIs and the settings popup might be unavailable. The optional Sift media cover affects common images and videos including private tabs. It is a CSS control with no automatic identification.
+**Ctrl+Alt+B** opens HaramBlur. It uses the original project's 0.2.6 sources from [this revision](https://github.com/alganzory/HaramBlur/tree/f47000ef21d2c067e0c0290e96c14968b56d459c). The locally built content script is accompanied by its complete source and build instructions in [AddOns/HaramBlur](AddOns/HaramBlur/BUILD.txt). Sift checks the remaining runtime files on download before requesting registration in the regular profile. Chrome offscreen APIs and the settings popup might be unavailable. Use **Open detection settings** to reach the developer’s popup when supported. Detected items uses the extension’s markers in regular tabs. Original leaves its behavior alone, Blur applies a selected strength, and Block covers tagged items in black. Detection can miss content. Visual coverage leaves media requests and audio intact.
+
+**All media** works without the extension on regular and private webpages. Blur and Hide are display modes. Block also cancels new HTTP(S) requests classified by WebView2 as images or media, including audio, even when ad protection is paused. Streams fetched as other resource types, already buffered media and some backgrounds can escape this control. Reload open tabs when changing modes.
 
 ## Updating from Sift
 
@@ -39,6 +48,12 @@ The public channel requires a stable release tagged vMAJOR.MINOR.PATCH with a ma
 ## Files and downloads
 
 **Ctrl+O** opens a multi-file picker. The sidebar and new-tab page accept Explorer drops. Each file gets an independent local viewer. Windows handles PDF pages, images and playback. WinUI displays plain text. The HTML viewer rebuilds a restricted static document and denies external requests, with a text fallback. File tabs never have web URLs and do not enter Sift history, restore, bookmarks or closed tabs. Filesystem links, network drives and device paths are excluded.
+
+Sift also opens DOCX and EPUB files as searchable text. Paragraphs can switch between Arabic and English. Use **Contents** to filter and jump to a heading, or **Ctrl+F** to search the whole book. Only a small section is typeset at a time. Sift reads the document locally and ignores macros, scripts, pictures and web resources. Layout and styling can differ from the original. Encrypted documents and archives over 128 MiB are unsupported. Other limits include 4,096 entries, 32 MiB of parsed XML and about four million characters.
+
+The continuous PDF viewer keeps nearby pages in memory, with page jumps, panning, rotation and fit options. The percentage button also exposes commands that collapse in narrow panes. **Ctrl+F** starts the local Sift.PdfText helper for the open PDF only. Use **Enter** or **Shift+Enter** to jump between results. Text is highlighted in a selectable excerpt above the page. The helper reads the existing document through a pipe. Closing search releases the text. It does no OCR. Content order and glyph accuracy depend on the PDF. Search limits are 128 MiB, 10,000 pages, 200,000 characters per page, 8 million characters in total and the first 10,000 results.
+
+Text files have a line wrap toggle. HTML can switch between preview and selectable source. Audio and video tabs have speed, skip and repeat controls. Available formats depend on Windows codecs.
 
 **Ctrl+J** opens a searchable download manager. WebView2 handles site downloads and their normal safety checks. Private and regular lists are separate and kept in memory. Users can pause, resume supported downloads, cancel, open a supported file in Sift or show it in Explorer. A separate public HTTPS link option streams supported file types to disk without cookies, marks them as Internet downloads and avoids overwriting existing files. It is also available on supported links in text view. See Start-here.txt for file types and limits.
 
@@ -89,7 +104,7 @@ For the deterministic YouTube tests, run `node Checks/Media.mjs`. To run the loc
 
 Use `dotnet run --project Checks -c Release -- --live-release` to test the latest published public update without an account. This verifies and stages it in a temporary directory without installation.
 
-The optional Windows self-test below opens off-screen windows with synthetic profiles. It saves its own results, layouts and disposable profile files under `Sift-Diagnostics` beside the executable. Run it only on an extracted test copy. It uses the public examples, DuckDuckGo, IANA and W3C and does not sign in anywhere. The exit codes are 0 for success, 1 for failed assertions and 2 for unavailable WebView2 checks. Read the final count in the log as well.
+The optional Windows self-test below opens off-screen windows with synthetic profiles. It saves its own results, layouts and disposable profile files under `Sift-Diagnostics` beside the executable. Run it only on an extracted test copy. It uses the public examples, DuckDuckGo, IANA and W3C and does not sign in anywhere. The test also creates a tiny offline Manifest V3 fixture in its disposable profile. When WebView2 starts, it exercises registration, options and popup navigation, enable, disable and removal. The exit codes are 0 for success, 1 for failed assertions and 2 for unavailable WebView2 checks. Read the final count in the log as well.
 
 ```powershell
 $test = Start-Process -FilePath ./artifacts/runtime/Sift.exe -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
@@ -105,6 +120,7 @@ In the app, **Settings → Connection check** shows separate outcomes for the We
 | --- | --- |
 | Sift | Window, address field, sidebar, tabs, split panes, profiles, settings, WebView2 and diagnostics |
 | Core | Session storage, URL handling, local blocking, text extraction, NoMusic player scripts and extension checks |
+| PdfText | On-demand, pipe-based PDF extraction with [PdfPig 0.1.16](https://github.com/UglyToad/PdfPig/tree/a7bb35662bbbf405efddad50aedc9bcdcf515afc) under [Apache 2.0](Notices/PdfPig.txt) |
 | Filters | Separate, unmodified source list used by Sift’s built-in protection |
 | Checks | Repeatable model and network tests |
 | Packaging | Icon source, release build and per-user MSI generation |
@@ -118,7 +134,11 @@ Profiles separate browser state for one Windows user. They offer no password loc
 
 ## Extensions and licenses
 
-**Settings → uBlock Origin** requests a specific upstream build only after the user selects it. The application checks the byte count, SHA-256, archive paths, manifest, version, dashboard and license before asking the regular WebView2 profile to load the unmodified extension. The extension ID and enabled status come from WebView2. A regular-tab extension is separate from the built-in domain rules and does not cover the text reader. Do not assume it operates in private tabs. Removal unregisters the extension. Its extracted files can remain in the profile's Extensions directory. This preview does not update extension versions automatically.
+Open the puzzle piece or **Ctrl+Shift+E → Choose ZIP / Choose folder**. Use a developer-provided, built Manifest V3 extension you trust and are permitted to use. Review required and optional permissions, site access and content script matches. Sift stages a profile-local copy, verifies the snapshot before registration and asks WebView2 to load it only after approval. A digest does not establish publisher identity. Extensions may read or modify sites and share the data they access.
+
+Select a listed extension for options, popup, access details, enable, disable or removal. Only pages declared in the reviewed manifest are offered. A popup runs in a separate extension view and may lack a Chrome active tab. The runtime supports a subset of Chrome APIs and may reject an extension. There is no direct Web Store or CRX installation, native messaging import or automatic extension updating. Remove the previous copy before reviewing an update. Imports accept ordinary single-disk ZIPs or folders with up to 4,096 entries, 128 MiB total, 32 MiB per file and a 512 KiB manifest. Sift keeps a copy under ChromeImports in the selected profile. Removal leaves the source ZIP or folder alone.
+
+**Extensions → uBlock Origin** requests a specific upstream build only after the user selects it. The application checks the byte count, SHA-256, archive paths, manifest, version, dashboard and license before asking the regular WebView2 profile to load the unmodified extension. The extension ID and enabled status come from WebView2. A regular-tab extension is separate from the built-in domain rules and does not cover the text reader. Do not assume it operates in private tabs. Removal unregisters the extension. Its extracted files can remain in the profile's Extensions directory. This preview does not update extension versions automatically.
 
 - [Classic uBlock Origin 1.78.2](https://github.com/gorhill/uBlock/releases/tag/1.78.2) uses Manifest V2. Current consumer Edge has [retired Manifest V2](https://learn.microsoft.com/microsoft-edge/extensions-chromium/developer-guide/manifest-v3). Runtime rejection is possible.
 - [uBlock Origin Lite 2026.1223.54](https://github.com/uBlockOrigin/uBOL-home/releases/tag/2026.1223.54) is the developers' separate Manifest V3 release. The user must select it explicitly. Sift never switches editions automatically.

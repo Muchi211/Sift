@@ -1,4 +1,4 @@
-Sift for Windows 0.5.0
+Sift for Windows 0.6.0
 Public preview • December 2026
 
 Sift is an independent Windows adaptation of Search by Office Commun. The name and icon in this preview are separate from the original app. Office Commun, Microsoft and the uBlock Origin contributors have not endorsed this preview.
@@ -9,7 +9,7 @@ Regular tabs are the default so a website can keep you signed in after you close
 
 Ctrl+N opens a regular tab. Its site data can include cookies, history, local storage and cache kept by WebView2. Sift's own history, recent shortcuts and tab restore are off by default. Website permission requests are blocked by default. Sift disables automatic Windows sign-in, general autofill and password saving in its WebView2 controls.
 
-Sift keeps named profiles, settings and chosen bookmarks and pins under %LOCALAPPDATA%\SiftBrowser. Anyone using this Windows account can access its profiles. Saved files stay on this PC. Archiving or uninstalling preserves profile data. Settings includes separate controls for clearing Sift activity and regular WebView2 data.
+Sift keeps named profiles, settings, website shortcuts, bookmarks and pins under %LOCALAPPDATA%\SiftBrowser. Anyone using this Windows account can access its profiles. Saved files stay on this PC. Archiving or uninstalling preserves profile data. Settings includes separate controls for clearing Sift activity and regular WebView2 data.
 
 Internet access
 
@@ -26,11 +26,15 @@ Local files and downloads
 
 Sift does not send the files you open to an online viewer. It reads files chosen through Open files, drop or completed downloads. Windows may keep file dialog activity. Local file tabs are excluded from Sift session storage, history, bookmarks and tab restore. Static HTML preview removes active content and rejects external requests. Browser media extensions apply to web pages, not the local player.
 
+DOCX and EPUB previews read selected files locally as text. They do not run macros, download external references or invoke an online conversion service.
+
+PDF search starts Sift.PdfText locally and passes it the open PDF through a private pipe. It extracts embedded text into memory for this search. Closing search releases the text. The helper has no web or file-opening interface. Text you copy goes to the Windows clipboard, which can retain or sync it depending on your Windows settings. PdfPig 0.1.16 by UglyToad and contributors is included under Apache 2.0. See PdfPig.txt.
+
 The download list is kept in memory by profile and browsing mode. Closing the last private tab removes that list. Downloaded files can remain on disk. Regular WebView2 downloads may remain in Windows or WebView2 records. The direct HTTPS download option is cookie-free and contacts the chosen server and its redirects when you request a download.
 
 Additional controls
 
-HaramBlur is optional and registered only for regular tabs on request. The extension can read and modify web pages and can download model data or contact outside sites. See Filter-sources.txt and HaramBlur-AGPL.txt. The separate local media cover injects style rules in regular and private web pages only when selected. It does no image analysis and sends no images to an external service.
+HaramBlur is optional and registered only for regular tabs on request. The extension can read and modify web pages and can download model data or contact outside sites. See Filter-sources.txt and HaramBlur-AGPL.txt. Sift can apply its own blur or a solid cover to the elements marked by HaramBlur. Separately, the all-media control applies visual rules on regular and private web pages. Its Block mode also stops new HTTP and HTTPS image and media requests, including audio. Neither control analyzes images or sends them to a service. Some players can use other kinds of requests.
 
 NoMusic is an optional, per-profile download. Sift gets 3.1.1 from the developer's public source repository. In the local player mode its two audio processing stages run on your device. The separate Chrome extension has its own tab-capture permission. See Filter-sources.txt for the source revision, limitations and component licenses.
 
@@ -44,6 +48,8 @@ https://github.com/driceroland/Search/tree/4ce88dd6c14af888270923c138a76e8d7b742
 The Notices folder contains the licenses and notices for .NET, the Windows App SDK, WinUI, WebView2 SDK and Html Agility Pack. The Windows SDK targeting pack refers to https://aka.ms/WinSDKLicenseURL. The separately installed Microsoft Edge WebView2 Runtime is governed by its own terms.
 
 Optional extensions
+
+The Extensions panel accepts local Manifest V3 ZIPs or folders only after you choose them. Sift copies files into the current profile’s ChromeImports directory and displays declared access for approval. A file digest detects changes to the reviewed copy. This does not establish who made the extension or whether it is safe. An extension can inspect or change websites and may transmit data under its own terms. Import only software you trust and have permission to use. Sift does not operate a store, redistribute your imports or fetch automatic extension updates. Removing a manual import unregisters it and attempts to delete the managed copy, leaving your original files in place. WebView2 may retain extension data.
 
 uBlock Origin is developed by Raymond Hill and contributors. Both releases are retrieved separately, with their own licenses and notices, from the developers' GitHub releases. The original extension packages are fetched only on request. Review each release and its permissions before installing. The built-in Sift rules work separately. An extension enabled on regular pages does not imply coverage in private tabs or text view.
 

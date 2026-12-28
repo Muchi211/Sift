@@ -243,6 +243,7 @@ internal sealed partial class BrowserWindow
         }
         Group("Appearance");
         content.Children.Add(AppearanceOptions());
+        content.Children.Add(RowLink("\uE771", "Customize start page", state.StartColor, ShowStartOptions));
         Group("Browser");
         content.Children.Add(RowLink("\uE774", "Default browser", DefaultBrowserStatus(), OpenDefaultApps));
         Pick("Search engine", Navigation.Engines.Keys.ToArray(), state.Engine, v => { state.Engine = v; RefreshBlanks(); });
@@ -256,7 +257,7 @@ internal sealed partial class BrowserWindow
         Group("Tab layout");
         Pick("Tab position", [LeftLayout, CompactLayout, TopLayout], ChosenLayout, ChooseLayout);
         Switch("Reduce animations", state.ReduceMotion, v => state.ReduceMotion = v);
-        Switch("Show shortcuts on new tabs", state.ShowRecent, v => { state.ShowRecent = v; RefreshBlanks(); });
+        content.Children.Add(RowLink("\uE80F", "Start page and shortcuts", state.SimpleStart ? "Search only" : "Essentials", ShowStartOptions));
         Group("Tabs");
         if (!state.PrivateByDefault)
             Switch("Reopen regular tabs at startup", state.Restore, v =>
@@ -281,6 +282,7 @@ internal sealed partial class BrowserWindow
         content.Children.Add(RowLink("\uE896", "Downloads", "Ctrl+J", ShowDownloads));
         content.Children.Add(Prose("Downloads are listed for this session. Clearing the list leaves your files on disk.", 12));
         Group("Extensions and passwords");
+        content.Children.Add(RowLink("\uEA86", "Manage extensions", "Ctrl+Shift+E", ShowAddons));
         content.Children.Add(RowLink("\uE767", "NoMusic", "Ctrl+Alt+F", ShowNoMusic));
         content.Children.Add(RowLink("\uE890", "HaramBlur", "Ctrl+Alt+B", ShowHaramBlur));
         content.Children.Add(RowLink("\uE72E", "iCloud Passwords", "Ctrl+Shift+P", OpenPasswords));
@@ -430,7 +432,7 @@ internal sealed partial class BrowserWindow
         title.Add(Text("Privacy and licenses", 19, Ink, true));
         var close = title.Add(Tool("\uE711", "Close", () => Dismiss()), 1);
         panel.Add(title);
-        string[] files = ["Sift.txt","Filter-sources.txt","NoMusic-ISC.txt","FastEnhancer-MIT.txt","RNNoise-BSD.txt","HaramBlur-AGPL.txt","HaGeZi-GPL.txt","LICENSE-Search.txt","HtmlAgilityPack.txt","WebView2-License.txt","WebView2-Notices.txt",
+        string[] files = ["Sift.txt","PdfPig.txt","Filter-sources.txt","NoMusic-ISC.txt","FastEnhancer-MIT.txt","RNNoise-BSD.txt","HaramBlur-AGPL.txt","HaGeZi-GPL.txt","LICENSE-Search.txt","HtmlAgilityPack.txt","WebView2-License.txt","WebView2-Notices.txt",
             "WinAppSDK-License.txt","WinAppSDK-Notices.txt","WinUI-Notices.txt","NET-License.txt","NET-Notices.txt"];
         var content = Prose("", 13, Ink);
         content.Margin = new(20, 4, 20, 22);

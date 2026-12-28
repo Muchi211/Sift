@@ -46,23 +46,49 @@ for (const host of ['www.youtube.com','m.youtube.com','www.youtube-nocookie.com'
 console.log('PASS no player action outside YouTube');
 
 {
-  let sheet, init, detached = false;
+  let sheet, init, activeObserver;
+  const newHead = () => ({appendChild(style){sheet=style;style.parentNode=this;}});
   const document = {documentElement:null,
-    head:{appendChild(style){sheet=style;}},
-    getElementById:id=>sheet?.id===id?sheet:null,
-    createElement:localName=>({localName,remove(){sheet=undefined;}})};
-  const apply = (mode,protocol='https:') => vm.runInNewContext(script('MediaMask.js').replace('__SIFT_COVER__',String(mode)),{
+    head:newHead(),
+    createElement:localName=>({localName,remove(){sheet=undefined;this.parentNode=null;}})};
+  const apply = (mode,detected=0,radius=26,protocol='https:') => vm.runInNewContext(script('MediaMask.js')
+    .replace('__SIFT_COVER__',String(mode))
+    .replace('__SIFT_DETECTED__',String(detected))
+    .replace('__SIFT_RADIUS__',String(radius)),{
     document,location:{protocol},MutationObserver:class {
       constructor(fn){init=fn;}
-      observe(){} disconnect(){detached=true;}
+      observe(target,options){assert.ok(!options.subtree); activeObserver=this;}
+      disconnect(){if (activeObserver===this) activeObserver=null;}
     }
   });
   apply(1); assert.equal(sheet,undefined); document.documentElement={};init();
-  assert.ok(detached && sheet.textContent.includes('filter:blur('));
-  apply(2,'http:');assert.ok(sheet.textContent.includes('opacity:0')&&sheet.textContent.includes('video'));
-  apply(0);assert.equal(sheet,undefined);
-  apply(2,'chrome-extension:');assert.equal(sheet,undefined);
-  console.log('PASS document start, image/video blur, hide, removal and extension-page exclusion');
+  assert.ok(activeObserver && sheet.textContent.includes('filter:blur(26px)'));
+  apply(2,0,26,'http:');assert.ok(sheet.textContent.includes('opacity:0')&&sheet.textContent.includes('video'));
+  apply(0,1,48);
+  assert.match(sheet.textContent,/img\.hb-blur,video\.hb-blur\{[^}]*blur\(48px\)/);
+  assert.doesNotMatch(sheet.textContent,/canvas|background-image|hb-blur-temp/);
+  apply(0,2);
+  assert.match(sheet.textContent,/img\.hb-blur,video\.hb-blur\{[^}]*brightness\(0\)[^}]*background:#000/);
+  assert.match(sheet.textContent,/img\.hb-blur-temp,video\.hb-blur-temp/);
+  assert.doesNotMatch(sheet.textContent,/img,video|blur\(\d+px\)/);
+  const originalStyle = sheet;
+  sheet.remove(); init();
+  assert.equal(sheet, originalStyle);
+  document.head=newHead(); init();
+  assert.equal(sheet.parentNode,document.head);
+  apply(1,2,12);
+  assert.match(sheet.textContent,/img,video,canvas[^}]*blur\(12px\)/);
+  assert.match(sheet.textContent,/img\.hb-blur,video\.hb-blur\{[^}]*brightness\(0\)/);
+  apply(2,2);
+  assert.match(sheet.textContent,/opacity:0/);assert.doesNotMatch(sheet.textContent,/opacity:1/);
+  apply(3,1);
+  assert.match(sheet.textContent,/img,video,canvas[^}]*brightness\(0\)/);
+  assert.doesNotMatch(sheet.textContent,/blur\(\d+px\)/);
+  apply(0);assert.equal(sheet,undefined);assert.equal(activeObserver,null);
+  for (const protocol of ['chrome-extension:', 'file:', 'about:', 'data:']) {
+    apply(3,2,26,protocol);assert.equal(sheet,undefined);
+  }
+  console.log('PASS media cover timing, blur strength, detector markers, SPA restoration, blanket precedence, cleanup and non-web exclusion');
 }
 
 if (!packagePath) {

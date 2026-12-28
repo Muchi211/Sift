@@ -80,23 +80,26 @@ internal sealed partial class BrowserWindow
     // reader pages in place so switching themes preserves focus and scroll offsets.
     readonly SolidColorBrush Ground = new(), Ink = new(), Muted = new(), Faint = new(),
         Line = new(), FocusLine = new(), Wash = new(), Tile = new(), Accent = new(),
-        Good = new(), Warning = new(), MonogramFill = new(), SideFill = new(), ActiveTab = new();
+        Good = new(), Warning = new(), MonogramFill = new(), SideFill = new(), ActiveTab = new(), SelectedFill = new(), ShellEdge = new();
     void UpdatePalette()
     {
         Night = root.ActualTheme == ElementTheme.Dark;
-        Ground.Color = Rgb(Night ? 0x1d1e21u : 0xffffffu);
-        SideFill.Color = Rgb(Night ? 0x191a1du : 0xf8f9fbu);
+        Ground.Color = Rgb(Night ? 0x202226u : 0xffffffu);
+        SideFill.Color = Rgb(Night ? 0x191b20u : 0xf0f3f7u);
         ActiveTab.Color = Rgb(Night ? 0x303641u : 0xe6ebf5u);
-        Ink.Color = Rgb(Night ? 0xedededu : 0x171717u);
-        Muted.Color = Rgb(Night ? 0xaeaeaeu : 0x66666au);
+        SelectedFill.Color = Rgb(Night ? 0x32353du : 0xffffffu);
+        ShellEdge.Color = Rgb(Night ? 0x34373eu : 0xdce1e9u);
+        Ink.Color = Rgb(Night ? 0xeff1f5u : 0x171d28u);
+        Muted.Color = Rgb(Night ? 0xb4b9c4u : 0x566071u);
         Faint.Color = Rgb(Night ? 0x95959bu : 0x717177u);
-        Line.Color = Rgb(Night ? 0x383838u : 0xe8e8e8u);
-        FocusLine.Color = Rgb(Night ? 0x656565u : 0xc8c8c8u);
-        Wash.Color = Rgb(Night ? 0x303135u : 0xeff1f5u);
+        Line.Color = Rgb(Night ? 0x373a42u : 0xe1e6edu);
+        FocusLine.Color = Rgb(Night ? 0x617797u : 0x9fb8dbu);
+        Wash.Color = Rgb(Night ? 0x30333bu : 0xeceff5u);
         Tile.Color = Rgb(Night ? 0x26282du : 0xf4f5f7u);
         Accent.Color = Rgb(Night ? 0x91b6ffu : 0x305dbdu);
         Good.Color = Rgb(Night ? 0x56d49cu : 0x187853u);
         Warning.Color = Rgb(Night ? 0xfbb873u : 0xb45309u);
+        UpdateStartColor();
         MonogramFill.Color = Rgb(Night ? 0x39393cu : 0xe8e8eau);
     }
     TextBlock Text(string value, double size = 13, Brush? ink = null, bool semibold = false) => new()
