@@ -25,7 +25,7 @@ internal sealed partial class BrowserWindow
         Dirty();
     }
     bool MotionEnabled => !state.ReduceMotion && systemUi.AnimationsEnabled;
-    const int QuickMs = 140, RepeatWindow = 125;
+    const int QuickMs = 96, RepeatWindow = 110;
     const float Give = .97f;
     enum Curve { Quick, Settle, Glide, Fold }
     readonly Dictionary<(Curve Curve, Vector3 From, Vector3 To), Vector3KeyFrameAnimation> moves = [];
@@ -85,8 +85,8 @@ internal sealed partial class BrowserWindow
                 var (period, damping) = curve switch
                 {
                     Curve.Fold => (.14, .86),
-                    Curve.Glide => (.34, .82),
-                    _ => (.30, .86)
+                    Curve.Glide => (.205, .84),
+                    _ => (.18, .82)
                 };
                 var linear = compositor.CreateLinearEasingFunction();
                 const int segments = 24;
@@ -107,6 +107,7 @@ internal sealed partial class BrowserWindow
     void OpacityIn(UIElement element, float from = .72f, int ms = QuickMs)
     {
         if (!MotionEnabled) return;
+        if (LightMotion) ms = Math.Min(ms, QuickMs);
         var visual = ElementCompositionPreview.GetElementVisual(element);
         if (!fades.TryGetValue((from, ms), out var animation))
         {
@@ -148,9 +149,28 @@ internal sealed partial class BrowserWindow
         var delta = previous.Host.TransformToVisual(current.Host).TransformPoint(default);
         float d = (float)(current.Top ? delta.X : delta.Y);
         if (d == 0 || Math.Abs(d) > (current.Top ? 195 : 48)) return false;
-        int nudge = Math.Sign(d) * (current.Top ? 13 : 8);
+        int nudge = Math.Sign(d) * (current.Top ? 20 : 10);
         Shift(current.Marker, current.Top ? nudge : 0, current.Top ? 0 : nudge, Curve.Fold);
         return true;
+    }
+    long resultTime, gapTime;
+    void SelectResult(FontIcon icon)
+    {
+        if (MotionEnabled && !LightMotion && !Rapid(ref resultTime)) Shift(icon, -3, 0, Curve.Fold);
+    }
+    // The list closes the gap immediately. Only the contents of adjacent
+    // surviving rows settle, keeping both the select and close targets live.
+    void SettleGap(int index)
+    {
+        if (index < 0 || index >= cells.Count || HiddenColumn || full || !MotionEnabled ||
+            LightMotion || Rapid(ref gapTime)) return;
+        for (int i = index; i < Math.Min(index + 3, cells.Count); i++)
+        {
+            var cell = cells[i];
+            if (cell.Pinned || cell.Hit?.Content is not FrameworkElement { IsLoaded: true } content) continue;
+            int distance = 7 - 2 * (i - index);
+            Shift(content, cell.Top ? distance : 0, cell.Top ? 0 : distance, Curve.Fold);
+        }
     }
     void TabArrived(UIElement element)
     {
@@ -169,7 +189,7 @@ internal sealed partial class BrowserWindow
             return;
         }
         UIElement bar = state.TopTabs ? strip : side;
-        OpacityIn(bar, .66f, 150);
+        OpacityIn(bar, .72f, 115);
         Shift(bar, state.TopTabs ? 0 : -14, state.TopTabs ? -7 : 0, Curve.Fold);
     }
     void RevealField(UIElement element)
@@ -183,7 +203,7 @@ internal sealed partial class BrowserWindow
         if (!MotionEnabled) return;
         bool field = type is "Address" or "Tabs";
         bool dialog = field || type == "Settings" || ModalSheet;
-        OpacityIn(body, .64f, LightMotion ? 105 : QuickMs);
+        OpacityIn(body, .70f, 115);
         if (dialog)
         {
             // Leave the XAML container and its click targets at final size.
@@ -205,7 +225,7 @@ internal sealed partial class BrowserWindow
                 body.Loaded += OnLoaded;
             }
         }
-        else Shift(body, 10, 0, Curve.Glide);
+        else Shift(body, 12, 0, Curve.Glide);
     }
     void StopSheetMotion()
     {
@@ -230,6 +250,41 @@ internal sealed partial class BrowserWindow
         if (element == toast) Shift(toast, 0, 7, Curve.Settle);
     }
 
+    // Animate a nested glyph, never the clickable rectangle. Reversing a
+    // hover picks up at the current compositor value rather than jumping.
+    Vector3KeyFrameAnimation? lift, settle;
+    void LiftOnHover(Button item, FrameworkElement glyph)
+    {
+        bool raised = false;
+        item.PointerEntered += (_, _) => Lift(true);
+        item.PointerExited += (_, _) => Lift(false);
+        item.Unloaded += (_, _) => Lift(false);
+        void Lift(bool up)
+        {
+            if (raised == up) return;
+            if (up && (!MotionEnabled || LightMotion)) return;
+            raised = up;
+            ElementCompositionPreview.SetIsTranslationEnabled(glyph, true);
+            var visual = ElementCompositionPreview.GetElementVisual(glyph);
+            if (!MotionEnabled || LightMotion || !glyph.IsLoaded)
+            {
+                visual.StopAnimation("Translation");
+                visual.Properties.InsertVector3("Translation", Vector3.Zero);
+                return;
+            }
+            ref var effect = ref (up ? ref lift : ref settle);
+            if (effect == null)
+            {
+                effect = visual.Compositor.CreateVector3KeyFrameAnimation();
+                effect.InsertExpressionKeyFrame(0, "this.StartingValue");
+                effect.InsertKeyFrame(1, new Vector3(0, up ? -2 : 0, 0), Ease(visual.Compositor));
+                effect.Duration = TimeSpan.FromMilliseconds(up ? 110 : 130);
+                effect.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+            }
+            visual.StartAnimation("Translation", effect);
+        }
+    }
+
     // Let the Button retain capture, keyboard state and its whole hit area.
     // A short tap still has a complete release spring, even on a 60 Hz panel.
     void PressFeedback(Button button)
@@ -247,7 +302,7 @@ internal sealed partial class BrowserWindow
             !args.GetCurrentPoint(target).Properties.IsLeftButtonPressed) return;
         ReleasePress();
         pressing = target;
-        Breathe(target, 1, Give, Curve.Quick);
+        Breathe(target, 1, target is FontIcon ? .88f : Give, Curve.Quick);
     }
     void ReleasedVisual(object sender, PointerRoutedEventArgs args)
     {
@@ -257,7 +312,7 @@ internal sealed partial class BrowserWindow
     {
         if (pressing is not { } target) return;
         pressing = null;
-        if (MotionEnabled && target.IsLoaded) Breathe(target, Give, 1, Curve.Settle);
+        if (MotionEnabled && target.IsLoaded) Breathe(target, target is FontIcon ? .88f : Give, 1, Curve.Settle);
         else
         {
             var visual = ElementCompositionPreview.GetElementVisual(target);

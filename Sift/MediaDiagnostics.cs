@@ -91,6 +91,37 @@ internal sealed partial class BrowserWindow
                     await Navigate(page, url, true);
                     for (int i = 0; i < 100 && (page.Loading || !videoBlocked || !imageBlocked); i++) await Task.Delay(40);
                     string label = priv ? "Private" : "Regular";
+                    // Simulate the playback notification without depending on an audio device.
+                    // The controller and the mute/unmute operations below are real.
+                    page.Playing = true;
+                    RenderTabs();
+                    root.UpdateLayout();
+                    var cell = cells.Single(c => c.Tab == tab);
+                    async Task<bool> InvokeSpeaker()
+                    {
+                        // UpdateLayout can measure a new button before WinUI has fired Loaded.
+                        // Yield to the dispatcher, just as the desktop hit-test does.
+                        for (int i = 0; i < 80 && !page.Disposed; i++)
+                        {
+                            await Task.Delay(20);
+                            if (cell.Sound is not { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible,
+                                    ActualWidth: >= 24, ActualHeight: >= 24 } speaker ||
+                                FrameworkElementAutomationPeer.CreatePeerForElement(speaker) is not ButtonAutomationPeer peer)
+                                continue;
+                            peer.Invoke();
+                            return true;
+                        }
+                        App.TraceCheck($"{label} speaker not ready. Loaded {cell.Sound?.IsLoaded}, width {cell.Sound?.ActualWidth}, playing {page.Playing}, folded {cell.Small}");
+                        return false;
+                    }
+                    bool invoked = await InvokeSpeaker();
+                    for (int i = 0; i < 60 && !core.IsMuted; i++) await Task.Delay(20);
+                    check(label + " speaker mutes the WebView2 controller", invoked && core.IsMuted && tab.Muted && Current == tab);
+                    page.Playing = false;
+                    RenderTabs();
+                    invoked = await InvokeSpeaker();
+                    for (int i = 0; i < 60 && core.IsMuted; i++) await Task.Delay(20);
+                    check(label + " speaker restores sound after playback stops", invoked && !core.IsMuted && !tab.Muted && Current == tab);
                     var extract = await core.ExecuteScriptAsync($$"""
                         (() => {
                           const doc = document.implementation.createHTMLDocument("Field notes from the coast");

@@ -565,8 +565,10 @@ internal sealed partial class BrowserWindow : Window
             Close();
             return;
         }
+        int gap = g == Here && !tab.Pinned ? g.Tabs.IndexOf(tab) : -1;
         RemovePage(g, tab);
         Rebuild();
+        SettleGap(gap);
     }
     void RemovePage(Space g, BrowserTab tab)
     {
@@ -766,6 +768,29 @@ internal sealed partial class BrowserWindow : Window
             active.View.Focus(FocusState.Programmatic);
         if (active.Tab.IsBlank)
             active.Input?.Focus(FocusState.Programmatic);
+    }
+    bool returnToCompact;
+    void FlipTabPosition()
+    {
+        if (ModalSheet) return;
+        if (!state.TopTabs) returnToCompact = state.Folded;
+        ChooseLayout(state.TopTabs ? returnToCompact ? CompactLayout : LeftLayout : TopLayout);
+        if (overlay != null) PlaceOverlay();
+    }
+    void StepPane(int direction)
+    {
+        if (overlay != null || Here.Panes.Count < 2) return;
+        int i = Here.Panes.IndexOf(Current.Id);
+        if (i < 0) return;
+        var target = Here.Panes[(i + direction + Here.Panes.Count) % Here.Panes.Count];
+        if (!pages.TryGetValue(target, out var page) || page.Disposed || !onStage.Contains(page)) return;
+        FocusPane(page.Tab);
+        RenderTabs();
+        RenderBar();
+        FocusPage(page);
+        if (!page.Tab.IsBlank && (page.View == null || page.Article != null) &&
+            FocusManager.FindFirstFocusableElement(page.Body) is Control first)
+            first.Focus(FocusState.Programmatic);
     }
     void FocusPane(BrowserTab t)
     {

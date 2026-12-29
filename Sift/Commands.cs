@@ -68,12 +68,16 @@ internal sealed partial class BrowserWindow
         Bind(Key.L, ctrl | shift, CopyAddress, "Copy address");
         Bind(Key.Home, alt, GoHome, "Home");
         Bind(Key.F6, 0, () => ShowAddress());
+        Bind(Key.D, alt, () => ShowAddress(), "Focus address bar");
         Bind(Key.K, ctrl, () => ShowAddress(true), "Search tabs and tools");
         Bind(Key.M, ctrl | shift, ShowProfiles, "Profiles");
         Bind(Key.R, ctrl, Reload, "Reload or stop");
         Bind(Key.F5, 0, Reload);
         Bind(Key.R, ctrl | shift, () => ToggleReader(Current), "Reading mode");
         Bind(Key.S, ctrl, ToggleLayout, "Toggle sidebar");
+        Bind(Key.S, ctrl | shift, FlipTabPosition, "Switch between sidebar and top tabs");
+        Bind(Key.Left, ctrl | alt, () => StepPane(-1), "Focus pane to the left");
+        Bind(Key.Right, ctrl | alt, () => StepPane(1), "Focus pane to the right");
         Bind(Key.U, ctrl | shift, ToggleAppearance, "Toggle light and dark mode");
         Bind(Key.H, ctrl, () => ShowPanel("History"), "History");
         Bind(Key.Delete, ctrl | shift, ShowClearData, "Clear browsing data");
@@ -118,6 +122,11 @@ internal sealed partial class BrowserWindow
         for (int i = 1; i <= 9; i++)
         {
             int n = i;
+            Bind((Key)((int)Key.Number0 + i), alt, () =>
+            {
+                if (!ModalSheet && state.Spaces.Count >= n && state.Index != n - 1)
+                    SwitchSpace(state.Spaces[n - 1]);
+            });
             Bind((Key)((int)Key.Number0 + i), ctrl, () =>
             {
                 if (n == 9)
@@ -127,6 +136,7 @@ internal sealed partial class BrowserWindow
             });
         }
         keys.Add(("Select tab by number", "Ctrl+1–9"));
+        keys.Add(("Select Space by number", "Alt+1–9"));
         keys.Add(("Close a panel", "Esc"));
         root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         // Text fields and the page can consume keys before accelerators bubble

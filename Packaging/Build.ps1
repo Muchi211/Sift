@@ -41,12 +41,18 @@ try {
             throw "Missing $name in the release."
         }
     }
-    [IO.Compression.ZipFile]::CreateFromDirectory($runtime,$target,[IO.Compression.CompressionLevel]::SmallestSize,$false)
-    Get-FileHash -LiteralPath $target -Algorithm SHA256
+    if (!$SevenZip) {
+        [IO.Compression.ZipFile]::CreateFromDirectory($runtime,$target,[IO.Compression.CompressionLevel]::SmallestSize,$false)
+    }
     if ($SevenZip) {
         $archive = Join-Path $out 'Sift-Portable-x64.7z'
         Push-Location -LiteralPath $runtime
         try {
+            # Use standard Deflate for Windows Explorer. Repeated passes save space on native libraries.
+            & $SevenZip a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=12 -mmt=2 -mtc=off $target '.\*'
+            if ($LASTEXITCODE) { throw 'Portable ZIP compression failed.' }
+            & $SevenZip t $target
+            if ($LASTEXITCODE) { throw 'Portable ZIP integrity check failed.' }
             & $SevenZip a -t7z -mx=9 -myx=9 -m0=LZMA2:d=128m:fb=273:lc=4 -ms=on -mqs=on -mmt=2 -mtc=off -mta=off $archive '.\*'
             if ($LASTEXITCODE) { throw 'Portable archive compression failed.' }
             & $SevenZip t $archive
@@ -54,6 +60,7 @@ try {
         } finally { Pop-Location }
         Get-FileHash -LiteralPath $archive -Algorithm SHA256
     }
+    Get-FileHash -LiteralPath $target -Algorithm SHA256
     if ($Wix) {
         & ./Packaging/MakeSetup.ps1 -Runtime $runtime -BuildDirectory (Join-Path $out 'msi') -Destination $out -Wix $Wix
         Get-FileHash -LiteralPath (Join-Path $out 'Sift-Windows-x64.msi') -Algorithm SHA256

@@ -93,6 +93,8 @@ internal sealed partial class BrowserWindow
             await Task.Delay(120);
             Verify("Full toolbar can be restored per profile", !store.Load().Quiet && head.Height == 40 &&
                 appearanceToggle.ActualWidth > 20 && downloadButton.ActualWidth > 20);
+            Verify("Classic private tab omits the regular bookmark shortcut", !Buttons(pages[Current.Id].Body).Any(b =>
+                AutomationProperties.GetName(b).StartsWith("Bookmarks", StringComparison.Ordinal)));
             await Capture("toolbar");
             state.ReduceMotion = true;
             ToggleLayout();
@@ -129,6 +131,17 @@ internal sealed partial class BrowserWindow
                 pages[Current.Id].Input is { IsLoaded: true, ActualWidth: > 200 } && stage.BorderThickness.Left == 0);
             await Capture("new");
             var beforeFold = pages[Current.Id].Input;
+            ChooseAppearance("Dark");
+            await Until(() => Night, 2);
+            await Capture("new-dark");
+            Verify("The midnight palette keeps the address box and recolors ribbon layers", Night && beforeFold == pages[Current.Id].Input &&
+                (!RibbonEnabled || landscapes.TryGetValue("normal", out var colors) && colors.All(b => b.GradientStops.Count == 3)));
+            ChooseAppearance("Light");
+            await Until(() => !Night, 2);
+            FlipTabPosition();
+            Verify("Move tabs to the top without recreating the search input", state.TopTabs && beforeFold == pages[Current.Id].Input);
+            FlipTabPosition();
+            Verify("Return to the sidebar and retain the current page", !state.TopTabs && !state.Folded && beforeFold == pages[Current.Id].Input);
             double oldPageWidth = stage.ActualWidth;
             ToggleLayout();
             root.UpdateLayout();
@@ -221,6 +234,11 @@ internal sealed partial class BrowserWindow
             await ReadNetwork(second, "https://www.iana.org/help/example-domains");
             Verify("IANA in second pane", second.Article?.Items.Count > 2 && Here.Panes.Count == 2 && stage.ColumnDefinitions.Count == 3);
             Verify("Both panes visible", web.Frame.Visibility == Visibility.Visible && second.Frame.Visibility == Visibility.Visible);
+            var splitOrder = Here.Panes.ToArray();
+            StepPane(-1);
+            Verify("Focus left preserves both split pages and widths", Current == initial && Here.Panes.SequenceEqual(splitOrder) && onStage.Count == 2);
+            StepPane(1);
+            Verify("Focus right keeps the reader in its existing pane", Current == other && Here.Panes.SequenceEqual(splitOrder) && pages[other.Id] == second);
             await Capture("split");
             Here.Single();
             Select(other);
@@ -277,7 +295,10 @@ internal sealed partial class BrowserWindow
             s.Normalize();
             state.Spaces.Add(s);
             state.Move(other, Here, s);
-            SwitchSpace(s);
+            bool handledSpace = QueueShortcut(Key.Number2, VirtualKeyModifiers.Menu);
+            await Until(() => Here == s, 1);
+            Verify("Alt+2 selects the second Space", handledSpace && Here == s);
+            if (Here != s) SwitchSpace(s);
             Verify("Switch Spaces", Current == other && pages[other.Id].Article != null && web.Frame.Visibility == Visibility.Collapsed);
             foreach (string type in new[] { "Settings", "History", "Downloads", "Bookmarks", "Shortcuts" })
             {
@@ -433,7 +454,7 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 9, 1));
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 9, 2));
             {
                 var originalTab = Current;
                 NoteRelease(InstalledVersion);

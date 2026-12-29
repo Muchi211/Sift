@@ -120,10 +120,18 @@ internal sealed partial class BrowserWindow
         input.Text = "";
         await Layout();
         check("Clearing search brings back the shortcut", ClickableAtCenter(StartControl("Search tabs and tools")));
+        bool? originalRibbons = state.ShowRibbons;
         bool customColor = state.CustomStartColor;
         string oldStart = state.StartColor;
         check("Customize start page opens from the pencil", await Click(StartControl("Customize start page")) &&
             overlay == "Start page" && await Click(ControlNamed("Sage background")) && state.StartColor == "Sage");
+        var options = sheet.Child;
+        check("Start colors update in place and keep the same options open", await Click(ControlNamed("Sand background")) &&
+            ReferenceEquals(sheet.Child, options) && await Click(ControlNamed("Sage background")) && ReferenceEquals(sheet.Child, options));
+        check("Backdrop switches to a plain gradient and saves the choice", await Click(ControlNamed("Backdrop")) &&
+            await Click(Item("Gradient")) && !RibbonEnabled && state.ShowRibbons == false);
+        check("Backdrop re-enables the ribbon design", await Click(ControlNamed("Backdrop")) &&
+            await Click(Item("Ribbons")) && state.ShowRibbons == true);
         check("Create a start page shortcut", await Click(ControlNamed("Add shortcut")) && overlay == "Edit link");
         var fields = sheet.Child is ScrollViewer { Content: StackPanel form } ? form.Children.OfType<TextBox>().ToList() : [];
         if (fields.Count == 2)
@@ -150,6 +158,7 @@ internal sealed partial class BrowserWindow
             await Click(Item("Essentials")) && await Click(ControlNamed("Remove Reference")) &&
             !state.SimpleStart && store.Load().Shortcuts.Count == 0);
         Dismiss();
+        state.ShowRibbons = originalRibbons;
         state.CustomStartColor = customColor;
         state.StartColor = oldStart;
         UpdateStartColor();
@@ -175,9 +184,29 @@ internal sealed partial class BrowserWindow
         await Capture("menu");
         check("Every visible main menu action has an unobstructed center",
             menuButtons.Count >= 12 && menuButtons.Where(b => Center(b).Y <= root.ActualHeight - 12).All(ClickableAtCenter));
+        bool Focused(string name) => Item(name) is { FocusState: FocusState.Keyboard };
+        check("Menu hints expose the keyboard shortcut to assistive technology",
+            Item("Downloads") is { } downloadsItem && AutomationProperties.GetAcceleratorKey(downloadsItem) == "Ctrl+J");
+        check("Typing in the menu focuses a command and repeated initials cycle without opening it",
+            FocusMenuMatch('p', 0) && Focused("Private tab") && FocusMenuMatch('P', 100) && Focused("Profiles") &&
+            FocusMenuMatch('p', 200) && Focused("Private tab") && FocusMenuMatch('r', 300) &&
+            FocusMenuMatch('o', 400) && Focused("Profiles") && Current == before && MenuOpen);
+        check("A pause starts a new menu search and leaves Space to the focused button",
+            FocusMenuMatch('s', 1400) && menuPrefix == "s" && !FocusMenuMatch(' ', 1450) && MenuOpen);
         check("Extensions opens on click, without hover", await Click(Item("Extensions")) && levels.Count == 2 && Item("HaramBlur") != null);
+        check("A submenu starts with an empty type-ahead buffer", menuPrefix.Length == 0 &&
+            FocusMenuMatch('n', 1500) && Focused("NoMusic") && overlay == null);
         await Capture("menu-extensions");
         check("Back keeps the main menu open", await Click(Item("Back to menu")) && levels.Count == 1 && Item("Appearance") != null);
+        check("Back restores the exact parent command and resets type-ahead", Focused("Extensions") && menuPrefix.Length == 0);
+        var oldButton = Item("Settings");
+        var oldAction = oldButton?.Tag as SiftMenu.Entry;
+        CloseMenu();
+        MainMenu();
+        await Layout();
+        if (oldAction != null && oldButton != null) ActivateMenuEntry(oldAction, oldButton);
+        check("Reopening a cached menu rejects the previous action", oldAction != null && oldButton != null &&
+            Item("Settings") == oldButton && !ReferenceEquals(oldButton.Tag, oldAction) && MenuOpen && overlay == null);
         check("Menu switches to Windows colors", await Click(Item("Appearance")) && await Click(Item("System")) &&
             state.Theme == "System" && !MenuOpen);
         ChooseAppearance(initialTheme);
@@ -214,6 +243,31 @@ internal sealed partial class BrowserWindow
             topLeft.X + menuSurface.ActualWidth <= root.ActualWidth && topLeft.Y + menuSurface.ActualHeight <= root.ActualHeight &&
             menuSurface.Child is ScrollViewer { ScrollableHeight: > 0 } && ClickableAtCenter(Item("New tab")) && AcceptsInput(more));
         await Capture("menu-small");
+        CloseMenu();
+        var fixture = new SiftMenu();
+        bool ran = false;
+        fixture.Group("Items", "\uE8F1", group =>
+        {
+            group.Option("Alpha    3", () => ran = true, "\uE73E");
+            group.Option("Zoom disabled", () => ran = true, enabled: false);
+            for (int i = 1; i <= 16; i++) group.Option("Item " + i, () => ran = true);
+            group.Option("Zoom", () => ran = true);
+        });
+        OpenMenu(fixture, more, "Menu test");
+        await Layout();
+        bool childOpened = await Click(Item("Items"));
+        check("A check mark identifies the selection and a numeric count isn't a shortcut",
+            childOpened && Item("Alpha") is { } alpha && AutomationProperties.GetItemStatus(alpha) == "Selected" &&
+            string.IsNullOrEmpty(AutomationProperties.GetAcceleratorKey(alpha)));
+        check("Typing in a long menu skips disabled commands without invoking anything",
+            FocusMenuMatch('Z', 2000) && Focused("Zoom") && !ran);
+        var list = (menuSurface.Child as Grid)?.Children.OfType<ScrollViewer>().SingleOrDefault();
+        if (list != null) list.ChangeView(null, list.ScrollableHeight, null, true);
+        await Layout();
+        check("Back and Close stay clickable at the bottom of a long submenu",
+            list is { VerticalOffset: > 0 } && ClickableAtCenter(Item("Zoom")) &&
+            ClickableAtCenter(Buttons(menuSurface).FirstOrDefault(b => AutomationProperties.GetName(b) == "Close menu")) &&
+            await Click(Item("Back to menu")) && levels.Count == 1 && !ran);
         CloseMenu();
         root.Width = previousWidth;
         root.Height = previousHeight;

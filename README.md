@@ -5,7 +5,7 @@
 # Sift for Windows
 
 A quiet place to search, read and switch between spaces.  
-Windows 10 and 11 · x64 · Preview 0.9.1 · No Sift account required
+Windows 10 and 11 · x64 · Preview 0.9.2 · No Sift account required
 
 **[Download for Windows](https://github.com/Muchi211/Sift/releases/latest)** &nbsp; · &nbsp; [Quick start](Start-here.txt) &nbsp; · &nbsp; [What’s new](#whats-new)
 
@@ -17,11 +17,23 @@ Windows 10 and 11 · x64 · Preview 0.9.1 · No Sift account required
 
 **First install** · Review the [Microsoft component terms](Notices/WinAppSDK-License.txt) before downloading. Choose **Setup** for an installed copy or **Portable** to run from a folder. The portable 7z and ZIP have identical contents. Choose 7z for the smallest download if your extractor supports it. The Windows binaries are unsigned. Sift checks a separately signed manifest for updates.
 
-**Size on Windows** · The portable 7z download is about 21.5 MB and the setup ZIP is about 27.3 MB. Each version contains about 88.6 MB of application files, including .NET and WinUI. Sift uses the shared Evergreen WebView2 runtime. Personal profiles, cache and optional extension downloads use additional space.
+**Size on Windows** · The portable 7z download is about 21.6 MB and the setup ZIP is about 27.5 MB. Each version contains about 88.8 MB of application files, including .NET and WinUI. Sift uses the shared Evergreen WebView2 runtime. Personal profiles, cache and optional extension downloads use additional space.
 
 For a smaller footprint on NTFS, close Sift, right-click the extracted portable folder and choose **Properties → Advanced → Compress contents to save disk space**. Apply to the folder, subfolders and files. Windows can compress these files in place. Actual space varies by drive. Clear the same checkbox to undo it.
 
+**Upgrading an extracted portable 0.9.1 folder?** The optional portable patch contains only changed files. Close Sift, including Quick Start, and extract the patch into a copy of your complete 0.9.1 portable folder. Let Windows replace matching files. Keep the original folder until you verify the new copy. For an MSI installation, use **Check for updates** instead.
+
 ## What’s new
+
+- **A new Sift icon and start page.** Click the pencil to choose Ribbons or Gradient. Plain and Search only keep the page clear. Sift draws the ribbons below your shortcuts without network requests or animation loops.
+- **Faster feedback.** Quick uses 96 ms transitions. Smooth adds a short spring. Windows can turn effects off.
+- **Jump back.** Press **Ctrl+K** to see your last used tab in this Space and privacy mode first. Press Enter to switch. Type to find another tab, a Space or a browser command. **Alt+D** focuses the address bar.
+- **Keyboard navigation.** Type the first letters of a menu item to focus it, then press Enter. **Alt+1–9** switches Spaces. **Ctrl+Shift+S** moves your tabs between the sidebar and the top. Use **Ctrl+Alt+←/→** between split panes.
+- **Tab audio.** Click the speaker on a playing tab to mute it without switching. For pinned or compact tabs, use **⋯ → Tabs and layout → Tab audio**. The list is limited to the current Space and privacy mode.
+
+[Dark start page](Screenshots/new-dark.png) · [Quick switcher](Screenshots/switch.png) · [Menu shortcuts](Screenshots/menu.png)
+
+### Also included
 
 - **Quicker access to the address field.** The first blank tab skips page-specific navigation state. When you start typing immediately, delayed focus no longer selects the new text. New installations can read the first few kilobytes of several local Windows libraries in parallel while the app starts. Sift exits on last close by default.
 - **Optional Quick Start.** Enable **Settings → General → Quick Start** to keep a process in the notification area for up to ten minutes. Closing the last window disposes its web views and private tabs. Click the tray icon to open Sift, or right-click it for **Exit Sift**. When the tray is unavailable, Sift exits. This setting applies across profiles and does not start Sift at Windows login.
@@ -76,7 +88,7 @@ The setup ZIP contains the per-user Windows installer. Close Sift, extract the f
 
 **Website sign-ins.** Regular tabs are the default. They use the same local website profile after a tab closes. Persistent cookies can survive browser restarts until the site expires or revokes them. Sift never copies temporary cookies into permanent storage. Press Ctrl+Shift+N for a private tab. Sift history and tab restore start off.
 
-This is a preview. The 0.9.0 [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52524845625) ran using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered article extraction, media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
+This is a preview. The 0.9.1 [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52530802701) ran using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered article extraction, media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
 
 </details>
 
@@ -226,7 +238,7 @@ In the app, **Settings → Connection check** shows separate outcomes for the We
 | PdfText | On-demand, pipe-based PDF extraction with [PdfPig 0.1.16](https://github.com/UglyToad/PdfPig/tree/a7bb35662bbbf405efddad50aedc9bcdcf515afc) under [Apache 2.0](Notices/PdfPig.txt) |
 | Filters | Separate, unmodified source list used by Sift’s built-in protection |
 | Checks | Repeatable model and network tests |
-| Packaging | Icon source, release build and per-user MSI generation |
+| Packaging | Icon master and Windows icon generator, release build and per-user MSI generation |
 | Notices | Privacy note, components, licenses and acknowledgments |
 
 </details>

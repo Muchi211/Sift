@@ -33,9 +33,11 @@ internal sealed partial class BrowserWindow
             c.Close is { IsLoaded: true, ActualWidth: >= 24, ActualHeight: >= 24,
                 Visibility: Visibility.Visible, IsTabStop: true } &&
             (Quiet && !c.Selected && !c.Hovered && c.Hit.FocusState == FocusState.Unfocused &&
+                c.Sound is not { FocusState: not FocusState.Unfocused } &&
                 c.Close.FocusState == FocusState.Unfocused ? c.Close is { Opacity: 0, IsHitTestVisible: false }
                     : c.Close is { Opacity: 1, IsHitTestVisible: true }) &&
-            c.Hit.ActualWidth + (c.Close.IsHitTestVisible ? c.Close.ActualWidth : 0) <= c.Host.ActualWidth + 1 &&
+            c.Hit.ActualWidth + (c.Sound is { Visibility: Visibility.Visible } audio ? audio.ActualWidth : 0) +
+                (c.Close.IsHitTestVisible ? c.Close.ActualWidth : 0) <= c.Host.ActualWidth + 1 &&
             AutomationProperties.GetName(c.Close).StartsWith("Close "));
 
         async Task CheckSidebarActions(string action, string panel)
@@ -98,13 +100,59 @@ internal sealed partial class BrowserWindow
                 cells.Single(c => c.Selected).Marker is { BorderThickness.Left: 1,
                     IsHitTestVisible: false, Child: Border { IsHitTestVisible: false } });
             var other = cells.Single(c => c.Tab == middle);
-            other.Hovered = true;
-            UpdateQuietRow(other);
+            HoverTab(other, true);
             check("Hover reveals the close button without touching selection", UsableButtons() &&
                 other.Close!.Opacity == 1 && !other.Selected && Current == secret);
-            other.Hovered = false;
-            UpdateQuietRow(other);
+            HoverTab(other, false);
         }
+        // Simulate a playback event in a background page. This test neither
+        // opens a site nor changes the Windows audio session.
+        var reading = cells.Single(c => c.Tab == middle);
+        var readingBody = reading.Hit!.Content;
+        var middlePage = pages[middle.Id];
+        middlePage.Playing = true;
+        RenderTabs();
+        await PumpUntil(() => reading.Sound is { IsLoaded: true, ActualWidth: >= 24 });
+        root.UpdateLayout();
+        var audio = reading.Sound;
+        if (audio != null)
+        {
+            var center = audio.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(
+                audio.ActualWidth * .5, audio.ActualHeight * .5));
+            check("A playing tab has a distinct, clickable speaker beside the close control",
+                UsableButtons() && audio.ActualHeight >= 24 && AutomationProperties.GetName(audio) == "Mute Reading" &&
+                InTree(VisualTreeHelper.FindElementsInHostCoordinates(center, root).FirstOrDefault(), audio));
+            if (FrameworkElementAutomationPeer.CreatePeerForElement(audio) is ButtonAutomationPeer speaker)
+                speaker.Invoke();
+            await PumpUntil(() => middle.Muted);
+        }
+        middlePage.Playing = false;
+        RenderTabs();
+        check("Mute leaves selection, content and targets intact even when playback stops",
+            Current == secret && middle.Muted && audio is { Visibility: Visibility.Visible } &&
+            audio == reading.Sound && reading.Hit.Content == readingBody && reading.Close == close &&
+            AutomationProperties.GetName(audio) == "Unmute Reading");
+        SiftMenu? AudioControls()
+        {
+            var list = new SiftMenu();
+            AddSpaceTools(list);
+            return list.Items.SingleOrDefault(entry => entry.Text == "Tab audio")?.Child;
+        }
+        check("A private tab's audio menu excludes regular tabs", AudioControls() == null);
+        Select(first);
+        var unmute = AudioControls()?.Items.SingleOrDefault();
+        Select(secret);
+        unmute?.Run?.Invoke();
+        check("An audio command cannot cross a privacy switch", unmute?.Text == "Unmute Reading" && middle.Muted);
+        Select(first);
+        unmute?.Run?.Invoke();
+        unmute?.Run?.Invoke();
+        RenderTabs();
+        root.UpdateLayout();
+        check("Unmute clears a silent speaker and a stale second action cannot mute it again",
+            !middle.Muted && audio?.Visibility == Visibility.Collapsed && AudioControls() == null &&
+            Current == first && UsableButtons());
+        Select(secret);
         var draft = pages[middle.Id].Input!;
         draft.Text = "unsent";
         for (int i = 0; i < 18; i++)
@@ -159,6 +207,10 @@ internal sealed partial class BrowserWindow
             search.Children.OfType<ScrollViewer>().First().Content is StackPanel results)
         {
             var row = results.Children[0] as Button;
+            check("Ctrl+K promotes the last regular tab and exposes tools before typing", row != null &&
+                AutomationProperties.GetName(row).Contains("Last used") && AutomationProperties.GetItemStatus(row) == "Selected" &&
+                results.Children.OfType<Button>().Any(b => AutomationProperties.GetName(b).StartsWith("Settings")) &&
+                !results.Children.OfType<Button>().Any(b => AutomationProperties.GetName(b).Contains(secret.Label)));
             query.Text = "unique missing item 42";
             await PumpUntil(() => results.Children.Count == 1 && results.Children[0] is TextBlock);
             bool empty = results.Children.Count == 1 && results.Children[0] is TextBlock;
@@ -191,6 +243,15 @@ internal sealed partial class BrowserWindow
                 rows.Length == 2 && rows[0].Children.Count == 3 && rows[1].Children.Count == 2 &&
                 rows.All(g => g.ColumnSpacing == 4) && UsableButtons() &&
                 cells.Where(c => c.Pinned).All(c => c.Host.ActualHeight == PinHeight));
+            pinned.Muted = true;
+            RenderTabs();
+            root.UpdateLayout();
+            var pinCell = cells.Single(c => c.Tab == pinned);
+            check("Pin audio uses a status mark without reducing either button's target",
+                pinCell.Sound == null && UsableButtons() && AutomationProperties.GetName(pinCell.Hit!).Contains("Muted"));
+            AudioControls()?.Items.SingleOrDefault()?.Run?.Invoke();
+            check("Tab audio can unmute a pin without switching pages", !pinned.Muted && Current == pinned);
+            pinned.Muted = false;
             foreach (var pin in pins) Here.Tabs.Remove(pin);
         }
         state.Folded = true;

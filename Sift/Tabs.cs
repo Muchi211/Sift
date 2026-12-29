@@ -39,6 +39,7 @@ internal sealed partial class BrowserWindow
     {
         public Badge? Last;
         public Button? Hit;
+        public Button? Sound;
         public Button? Close;
         public TextBlock? Title;
         public Border Marker = new() { IsHitTestVisible = false, CornerRadius = new(2), Opacity = 0 };
@@ -355,15 +356,21 @@ internal sealed partial class BrowserWindow
         bool changed = cell.Last != badge;
         if (changed)
         {
+            var previous = cell.Last;
             cell.Last = badge;
-            // Preserve the two buttons (and their pointer captures) while a page,
-            // favicon or media state is changing under the cursor.
-            UpdateTabContents(cell, t, p);
+            // Audio events can fire in bursts. Keep the title, favicon and their
+            // pointer captures in place when only the speaker changes.
+            if (cell.Small || previous is not Badge old || (old with { Playing = badge.Playing, Muted = badge.Muted }) != badge)
+                UpdateTabContents(cell, t, p);
+            if (!cell.Small && (cell.Sound != null || badge.Playing || badge.Muted))
+                UpdateTabSound(cell, badge, previous);
         }
         if (!changed && active == cell.Selected)
             return;
         bool switched = cell.Selected != active;
         cell.Selected = active;
+        if (cell.Title != null && (switched || active))
+            cell.Title.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         if (switched)
         {
             if (active && AnimateSelection(lastActive, cell))
@@ -394,12 +401,21 @@ internal sealed partial class BrowserWindow
             cell.Title.Foreground = cell.Selected || cell.Hovered ? Ink : Muted;
         var close = cell.Close!;
         bool reveal = cell.Selected || cell.Hovered || cell.Hit!.FocusState != FocusState.Unfocused ||
-            close.FocusState != FocusState.Unfocused;
+            close.FocusState != FocusState.Unfocused || cell.Sound is { FocusState: not FocusState.Unfocused };
         close.Opacity = reveal ? 1 : 0;
         close.IsHitTestVisible = reveal;
         // Unoccupied tiles show their mark in the centre. Revealing the
         // close button restores the two independent hit regions.
         if (cell.Small) Grid.SetColumnSpan(cell.Hit!, reveal ? 1 : 2);
+    }
+    void HoverTab(Cell cell, bool hovered)
+    {
+        if (cell.Hovered == hovered) return;
+        cell.Hovered = hovered;
+        if (!cell.Selected)
+            cell.Host.BackgroundTransition = MotionEnabled
+                ? cell.SelectionFade ??= new BrushTransition { Duration = TimeSpan.FromMilliseconds(60) } : null;
+        UpdateQuietRow(cell);
     }
     FrameworkElement SpaceSwitch(bool small)
     {
@@ -415,7 +431,13 @@ internal sealed partial class BrowserWindow
                 Child = Icon("\uE8F1", 12, spaceInk)
             });
             header.Add(Text(Here.Name, 12.5, Ink, true), 1).Margin = new(7, 0, 5, 0);
-            spaceTabCount = header.Add(Text("", 11, Muted, true), 2);
+            spaceTabCount = Text("", 11, Muted, true);
+            spaceTabCount.HorizontalAlignment = H.Center;
+            header.Add(new Border
+            {
+                Child = spaceTabCount, Background = Tile, Padding = new(5, 0, 5, 1),
+                MinWidth = 20, Height = 18, VerticalAlignment = V.Center, CornerRadius = new(9)
+            }, 2);
             RefreshSpaceCount();
             header.Add(Icon("\uE70D", 9, Muted), 3).Margin = new(7, 0, 0, 0);
             Button picker = null!;
@@ -498,29 +520,97 @@ internal sealed partial class BrowserWindow
     {
         bool small = cell.Small;
         double markSize = Quiet ? (state.CompactControls ? 15 : 17) : 21;
-        var body = GridOf(small ? [Star()] : [Px(markSize), Star(), Auto]);
+        bool split = !small && Here.Panes.Contains(t.Id);
+        var body = GridOf(small ? [Star()] : split ? [Px(markSize), Star(), Auto] : [Px(markSize), Star()]);
         body.Add(Mark(t, small));
+        if (small && (t.Muted || p?.Playing == true))
+            body.Add(new Ellipse
+            {
+                Width = 6, Height = 6, Fill = t.Muted ? Muted : Accent, Stroke = SideFill, StrokeThickness = 1,
+                Margin = new(15, 0, 0, 14), HorizontalAlignment = H.Center, VerticalAlignment = V.Center,
+                IsHitTestVisible = false
+            });
         if (!small)
         {
             string title = t.IsBlank && !t.Private && t.Title.Length == 0
-                ? (Quiet ? "New Tab" : "Start page") : t.Label;
+                ? (Quiet ? "New tab" : "Start page") : t.Label;
             var text = cell.Title = body.Add(Text(title, TabTitleSize, Muted), 1);
             text.Margin = new(Quiet ? 8 : 5, 0, 3, 0);
-            if (t.Muted || p?.Playing == true)
-                body.Add(Icon(t.Muted ? "\uE74F" : "\uE767", 12, Muted), 2);
-            else if (Here.Panes.Contains(t.Id))
-                body.Add(Icon("\uE8A9", 12, Accent), 2);
+            if (split) body.Add(Icon("\uE8A9", 12, Accent), 2);
         }
         var b = cell.Hit!;
         b.Content = body;
         b.Opacity = p?.Sleeping == true ? .72 : 1;
-        Name(b, (t.Pinned ? "Pinned · " : "") + t.Label + (t.IsBlank || t.Local ? "" : "\n" + t.Url));
+        var sound = small ? t.Muted ? "Muted · " : p?.Playing == true ? "Playing audio · " : "" : "";
+        Name(b, (t.Pinned ? "Pinned · " : "") + sound + t.Label + (t.IsBlank || t.Local ? "" : "\n" + t.Url));
         Name(cell.Close!, "Close " + t.Label + "    Ctrl+W");
+    }
+    bool HasTabSound(BrowserTab t) => t.Muted || pages.GetValueOrDefault(t.Id)?.Playing == true;
+    void UpdateTabSound(Cell cell, Badge badge, Badge? previous)
+    {
+        if (!badge.Playing && !badge.Muted)
+        {
+            cell.Sound?.Visible(false);
+            return;
+        }
+        var tab = cell.Tab;
+        string label = (badge.Muted ? "Unmute " : "Mute ") + badge.Label;
+        if (cell.Sound == null)
+        {
+            // Create the extra target only on first playback. Its column
+            // collapses when silent and never occupies the close target.
+            var row = (Grid)cell.Host.Child;
+            var close = cell.Close!;
+            row.ColumnDefinitions.Add(new() { Width = Auto });
+            Grid.SetColumnSpan(cell.Marker, 3);
+            Grid.SetColumn(close, 2);
+            var speaker = cell.Sound = Tool("\uE767", label, () =>
+            {
+                if (quitting || !Here.Tabs.Contains(tab) || !HasTabSound(tab)) return;
+                Mute(tab);
+                RefreshCell(cell);
+            }, 24, 13);
+            speaker.Height = 24;
+            speaker.CornerRadius = new(8);
+            PressFeedback(speaker);
+            Grid.SetColumn(speaker, 1);
+            row.Children.Insert(row.Children.IndexOf(close), speaker);
+        }
+        var button = cell.Sound;
+        button.Visible(true);
+        Name(button, label);
+        var glyph = (FontIcon)button.Content;
+        glyph.Glyph = badge.Muted ? "\uE74F" : "\uE767";
+        glyph.Foreground = badge.Muted ? Muted : Accent;
+        if (previous?.Muted != badge.Muted || previous?.Playing != badge.Playing)
+            OpacityIn(glyph, .45f, 90);
+    }
+    void AddTabAudio(SiftMenu menu, Space source)
+    {
+        bool privacy = Current.Private;
+        bool Eligible(BrowserTab t) => t.Private == privacy && HasTabSound(t);
+        if (!source.Tabs.Any(Eligible)) return;
+        // Include pins and compact tabs without crowding their icon tiles.
+        // An old menu must never toggle a different action or privacy context.
+        menu.Group("Tab audio", "\uE767", list =>
+        {
+            foreach (var t in source.Tabs.Where(Eligible))
+            {
+                bool muted = t.Muted;
+                var name = Navigation.Clean(t.Label, 64).Replace("    ", " ");
+                list.Option((muted ? "Unmute " : "Mute ") + name, () =>
+                {
+                    if (quitting || source != Here || Current.Private != privacy || !source.Tabs.Contains(t) ||
+                        muted != t.Muted || !Eligible(t)) return;
+                    Mute(t);
+                }, muted ? "\uE767" : "\uE74F");
+            }
+        });
     }
     FrameworkElement BuildTab(Cell cell, BrowserTab t, bool small, bool top)
     {
         // The select and close buttons occupy separate columns in every layout.
-        // This also gives pinned, touch and compact tabs a real close target.
+        // Only audible, full-width rows need a third button.
         var row = GridOf([Star(), Auto]);
         cell.Host.CornerRadius = new(Quiet ? 9 : 10);
         cell.Host.BorderThickness = new(1);
@@ -578,8 +668,8 @@ internal sealed partial class BrowserWindow
             close.Content = disc;
             close.PointerEntered += (_, _) => { disc.Background = FocusLine; glyph.Foreground = Ink; };
             close.PointerExited += (_, _) => { disc.Background = Line; glyph.Foreground = Muted; };
-            row.PointerEntered += (_, _) => { cell.Hovered = true; UpdateQuietRow(cell); };
-            row.PointerExited += (_, _) => { cell.Hovered = false; UpdateQuietRow(cell); };
+            row.PointerEntered += (_, _) => HoverTab(cell, true);
+            row.PointerExited += (_, _) => HoverTab(cell, false);
             row.GotFocus += (_, _) => UpdateQuietRow(cell);
             row.LostFocus += (_, _) => UpdateQuietRow(cell);
         }
@@ -701,6 +791,7 @@ internal sealed partial class BrowserWindow
         {
             if (Here == source && last != null && last == LastUsedTab()) Select(last);
         }, "\uE72B", last != null);
+        AddTabAudio(menu, source);
         menu.Option("Copy regular tab links", () =>
         {
             if (Here != source) return;
@@ -740,8 +831,12 @@ internal sealed partial class BrowserWindow
     void SpaceMenu(Button b)
     {
         var m = new SiftMenu();
-        foreach (var s in state.Spaces)
-            m.Option($"{s.Name}    {s.Tabs.Count}", () => SwitchSpace(s), s == Here ? "\uE73E" : null);
+        for (int i = 0; i < state.Spaces.Count; i++)
+        {
+            var s = state.Spaces[i];
+            string hint = i < 9 ? $"    Alt+{i + 1}" : "";
+            m.Option($"{s.Name}  ·  {s.Tabs.Count}{hint}", () => SwitchSpace(s), s == Here ? "\uE73E" : null);
+        }
         m.Divider();
         m.Option("New Space", () => SpaceEditor(null), "\uE710");
         m.Option("Edit this Space", () => SpaceEditor(Here), "\uE70F");
@@ -756,11 +851,15 @@ internal sealed partial class BrowserWindow
     {
         SiftMenu menu = new();
         if (Here.Panes.Count > 0)
+        {
+            menu.Option("Focus left    Ctrl+Alt+←", () => StepPane(-1), "\uE72B");
+            menu.Option("Focus right    Ctrl+Alt+→", () => StepPane(1), "\uE72A");
             menu.Option("Exit split view", () => { Here.Single(); Rebuild(); }, "\uE711");
+        }
         menu.Option("Add a new pane    Ctrl+Alt+N", () => AddPane(), "\uE710", Here.Panes.Count < 4);
         if (Here.Panes.Count < 4)
         {
-            foreach (var t in Here.Tabs.Except(Here.Visible).Take(14))
+            foreach (var t in Here.Tabs.Except(Here.Visible).Where(t => t.Private == Current.Private).Take(14))
                 menu.Option(Navigation.Clean(t.Label, 50), () => AddPane(t));
         }
         OpenMenu(menu, more, "Split view");

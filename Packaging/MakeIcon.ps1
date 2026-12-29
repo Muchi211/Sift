@@ -1,38 +1,39 @@
-$ErrorActionPreference="Stop"
+# Rebuild the native Windows icon family from the 256 px master. An optional
+# large transparent square PNG is accepted when refreshing the artwork.
+param([string]$Artwork = (Join-Path $PSScriptRoot 'SiftIcon.png'))
+$ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
-# The icon is drawn at each target size from the same original vector paths.
+$master=[Drawing.Bitmap]::new((Resolve-Path -LiteralPath $Artwork).Path)
+if($master.Width -ne $master.Height -or $master.Width -lt 256) { throw 'Expected square artwork at least 256 pixels wide.' }
 $images = [System.Collections.Generic.List[byte[]]]::new()
 $pixelSizes = @(16,20,24,32,40,48,64,128,256)
-foreach($n in $pixelSizes) {
+foreach($n in ($pixelSizes | Sort-Object -Descending)) {
+    if ($n -eq 256 -and $master.Width -eq 256) {
+        # Reuse the indexed master verbatim. It also fits Windows Explorer at high DPI.
+        $images.Insert(0, [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $Artwork).Path))
+        continue
+    }
     $bmp=[Drawing.Bitmap]::new($n,$n,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g=[Drawing.Graphics]::FromImage($bmp)
     $g.Clear([Drawing.Color]::Transparent)
-    $g.SmoothingMode=[Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::Half
-    $g.ScaleTransform($n/256.0,$n/256.0)
-    $shape=[Drawing.Drawing2D.GraphicsPath]::new()
-    $shape.AddArc(10,10,104,104,180,90)
-    $shape.AddArc(142,10,104,104,270,90)
-    $shape.AddArc(142,142,104,104,0,90)
-    $shape.AddArc(10,142,104,104,90,90)
-    $shape.CloseFigure()
-    $fill=[Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.Rectangle]::new(10,10,236,236),[Drawing.Color]::FromArgb(255,45,61,92),[Drawing.Color]::FromArgb(255,15,20,32),65.0)
-    $g.FillPath($fill,$shape)
-    $ring=[Drawing.Pen]::new([Drawing.Color]::White,16.0)
-    $ring.StartCap=[Drawing.Drawing2D.LineCap]::Round
-    $ring.EndCap=[Drawing.Drawing2D.LineCap]::Round
-    $g.DrawArc($ring,58,58,140,140,21,238)
-    $sky=[Drawing.Pen]::new([Drawing.Color]::FromArgb(255,133,188,255),17.0)
-    $sky.StartCap=[Drawing.Drawing2D.LineCap]::Round
-    $sky.EndCap=[Drawing.Drawing2D.LineCap]::Round
-    $g.DrawLine($sky,129,127,192,65)
-    $g.DrawLine($sky,145,65,192,65)
-    $g.DrawLine($sky,192,65,192,112)
+    $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.CompositingMode=[Drawing.Drawing2D.CompositingMode]::SourceCopy
+    $g.DrawImage($master,0,0,$n,$n)
+    $g.Dispose()
     $m=[IO.MemoryStream]::new()
     $bmp.Save($m,[Drawing.Imaging.ImageFormat]::Png)
-    $images.Add($m.ToArray())
-    $g.Dispose();$ring.Dispose();$sky.Dispose();$fill.Dispose();$shape.Dispose();$m.Dispose();$bmp.Dispose()
+    $images.Insert(0,$m.ToArray())
+    $m.Dispose()
+    $bmp.Dispose()
+    if($n -eq 256 -and $master.Width -gt 256) {
+        $master.Dispose()
+        $source=Join-Path $PSScriptRoot 'SiftIcon.png'
+        [IO.File]::WriteAllBytes($source,$images[0])
+        $master=[Drawing.Bitmap]::new($source)
+    }
 }
+$master.Dispose()
 [IO.File]::WriteAllBytes((Join-Path $PSScriptRoot '../Sift/SiftMark.png'), $images[$pixelSizes.IndexOf(64)])
 $icon=Join-Path $PSScriptRoot '../Sift/Sift.ico'
 $out=[IO.BinaryWriter]::new([IO.File]::Create($icon))
