@@ -1,0 +1,66 @@
+name: Sift 0.9.0 reader and first page checks
+on:
+  push:
+    branches: [verify-reader-090]
+    paths: ['.github/workflows/verify-reader-090.yml']
+permissions:
+  contents: read
+jobs:
+  webview:
+    runs-on: windows-2025
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.403'
+      - name: Build the Windows browser
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet --list-sdks
+          '{"sdk":{"version":"10.0.403","rollForward":"disable"}}' | Set-Content -LiteralPath global.json
+          dotnet --version
+          dotnet restore Sift/Sift.csproj --locked-mode -p:Platform=x64 -m:1
+          if ($LASTEXITCODE) { throw 'Restore failed' }
+          dotnet publish Sift/Sift.csproj -m:1 -c Release -p:Platform=x64 -p:DebugSymbols=false -p:DebugType=None -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\publish" --no-restore
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          & ./Packaging/Stage.ps1 -Published "$env:RUNNER_TEMP\publish" -Runtime "$env:RUNNER_TEMP\browser"
+      - name: Check WebView2 on the disposable Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtime = Get-ChildItem -Path "C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
+          if (!$runtime) {
+            $exe = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $exe
+            $signature = Get-AuthenticodeSignature -LiteralPath $exe
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notlike '*CN=Microsoft Corporation,*') { throw 'Invalid Microsoft installer signature' }
+            $setup = Start-Process $exe -ArgumentList '/silent','/install' -WindowStyle Hidden -Wait -PassThru
+            Write-Output "WebView2 installer status $($setup.ExitCode)"
+          } else { $runtime | ForEach-Object FullName }
+      - name: Check private tabs, media controls and local extensions
+        shell: pwsh
+        env:
+          SIFT_TEST_WEBVIEW: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'webtest'
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP\browser" -Destination $dir -Recurse
+          $test = Start-Process "$dir\Sift.exe" -ArgumentList '--self-test' -WindowStyle Hidden -PassThru
+          $done = $test.WaitForExit(240000)
+          $log = Join-Path $dir 'Sift-Diagnostics\result.log'
+          if (!(Test-Path -LiteralPath $log)) { throw 'No browser test log' }
+          Get-Content -LiteralPath $log
+          $report = Get-Content -LiteralPath $log -Raw
+          if (!$done -or $test.ExitCode -ne 0 -or $report -match ' UNAVAILABLE | FAIL ' -or
+              $report -notmatch 'PASS First web engine waits for the complete verified filter list' -or
+              $report -notmatch 'PASS Blank launch needs no page progress UI' -or
+              $report -notmatch 'PASS Regular Mozilla Readability extracts article prose' -or
+              $report -notmatch 'PASS Private Mozilla Readability extracts article prose' -or
+              $report -notmatch 'PASS Private local page rendered' -or
+              $report -notmatch 'PASS Private extension isolation' -or
+              $report -notmatch 'PASS Reopened cookie and storage isolation' -or
+              $report -notmatch 'END \d+ passed, 0 failed, 0 unavailable') { throw 'Browser check incomplete or failed' }
