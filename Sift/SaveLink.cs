@@ -107,8 +107,7 @@ internal sealed partial class BrowserWindow
         var progress = new Progress<(long Received, long Total)>(p =>
         {
             if (quitting || !direct.ContainsKey(item)) return;
-            item.Received = p.Received;
-            item.Total = p.Total;
+            item.ReportProgress(p.Received, p.Total, Environment.TickCount64);
             progressRows.GetValueOrDefault(item)?.Invoke();
         });
         try
@@ -126,8 +125,11 @@ internal sealed partial class BrowserWindow
             if (!quitting && downloads.Contains(item))
             {
                 if (item.Private == Current.Private)
+                {
+                    if (item.State == TransferState.Complete) ConfirmDownload();
                     Notify(item.State == TransferState.Complete ? "Download complete  ·  Ctrl+J" :
                         item.State == TransferState.Cancelled ? "Download cancelled." : "Download interrupted. Check the public link and the download folder.");
+                }
                 TrimDownloads(item.Private);
                 DownloadsChanged();
             }

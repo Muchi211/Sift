@@ -317,7 +317,7 @@ internal sealed partial class BrowserWindow
         PlaceMenu();
         if (menuSurface.Child != scroll) return;
         if (restore == null && scroll.VerticalOffset > 0) scroll.ChangeView(null, 0, null, true);
-        Fade(scroll);
+        RevealMenu(scroll, restore != null);
         var selected = menuButtons.FirstOrDefault(b => b.Tag != null && ReferenceEquals(b.Tag, restore))
             ?? menuButtons.FirstOrDefault(b => b.Tag != null) ?? menuButtons.FirstOrDefault();
         if (selected == null) return;

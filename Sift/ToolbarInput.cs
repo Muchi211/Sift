@@ -18,7 +18,7 @@ internal sealed partial class BrowserWindow
         {
             SetTitleBar(drag);
             captionInput = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
-            foreach (var control in head.Children.OfType<Button>().Append(location))
+            foreach (var control in head.Children.OfType<Button>().Append(location).Append(copyLink))
             {
                 control.SizeChanged += (_, _) => QueueToolbarInput();
                 control.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => QueueToolbarInput());
@@ -58,7 +58,7 @@ internal sealed partial class BrowserWindow
             head.UpdateLayout();
             double scale = root.XamlRoot.RasterizationScale;
             List<RectInt32> regions = [];
-            foreach (var control in head.Children.OfType<Button>().Append(location))
+            foreach (var control in head.Children.OfType<Button>().Append(location).Append(copyLink))
             {
                 if (full || control.Visibility != Visibility.Visible || control.ActualWidth <= 0) continue;
                 var pos = control.TransformToVisual(root).TransformPoint(default);

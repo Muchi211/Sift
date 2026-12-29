@@ -20,8 +20,8 @@ internal sealed partial class BrowserWindow : Window
     readonly Grid side = GridOf([Star(), Px(4)], [Auto, Star(), Auto]);
     readonly Border strip = new(), shade = new(), sheet = new(), toast = new();
     readonly Border drag = new() { Background = Clear };
-    readonly ProgressBar progress = new() { Height = 2, IsIndeterminate = true, VerticalAlignment = V.Bottom, IsHitTestVisible = false };
-    readonly Button back, forward, refresh, location, shield, more, layoutToggle, downloadButton, bookmarkButton, homeButton, appearanceToggle, addonButton;
+    ProgressBar? progress;
+    readonly Button copyLink, back, forward, refresh, location, shield, more, layoutToggle, downloadButton, bookmarkButton, homeButton, appearanceToggle, addonButton;
     readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     readonly DispatcherTimer idle = new() { Interval = TimeSpan.FromSeconds(20) };
     readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
@@ -32,7 +32,8 @@ internal sealed partial class BrowserWindow : Window
     readonly List<(BrowserTab Tab, int Index)> closed = [];
     readonly List<Thumb> dividers = [];
     readonly ScrollViewer tabsScroll = Scroller(new StackPanel());
-    readonly ScrollViewer acrossScroll = Scroller(new StackPanel(), true);
+    ScrollViewer? horizontalViewport;
+    ScrollViewer acrossScroll => horizontalViewport ??= Scroller(new StackPanel(), true);
     readonly StackPanel tabColumn = Stack(2), tabRow = Stack(3, true);
     readonly Border spaceButton = new(), bottomTools = new();
     bool ready, quitting, compact, full, savingError, customBar;
@@ -61,13 +62,12 @@ internal sealed partial class BrowserWindow : Window
         Save();
     }
 
-    public BrowserWindow(Guid id, bool runFirstCheck)
+    public BrowserWindow(Guid id, bool runFirstCheck, SessionStore sessionStore, Task<Session> loadingSession)
     {
         profileId = id;
         runChecks = App.Testing && runFirstCheck;
-        store = Profiles.StoreFor(profileId);
-        state = store.Load();
-        state.Normalize();
+        store = sessionStore;
+        state = loadingSession.GetAwaiter().GetResult();
         if (App.Testing)
         {
             state.PrivateByDefault = false;
@@ -109,7 +109,15 @@ internal sealed partial class BrowserWindow : Window
         homeButton = head.Add(Tool("\uE80F", "Home  Alt+Home", GoHome), 4);
         var titleZone = head.Add(GridOf([Star(), Auto, Star()]), 5);
         titleZone.Add(drag, 0, 0, 3);
-        location = titleZone.Add(Clickable("", "Address  Ctrl+L", () => ShowAddress(), 31), 1);
+        var capsule = titleZone.Add(GridOf(), 1);
+        location = capsule.Add(Clickable("", "Address  Ctrl+L", () => ShowAddress(), 31));
+        copyLink = capsule.Add(Tool("\uE8C8", "Copy address  Ctrl+Shift+L", CopyAddress, 26, 12));
+        copyLink.Height = 24;
+        copyLink.Padding = new(0);
+        copyLink.Margin = new(0, 0, 8, 0);
+        copyLink.HorizontalAlignment = H.Right;
+        copyLink.RightTapped += (_, e) => { e.Handled = true; AddressActions(); };
+        SetupConfirmations();
         location.CornerRadius = new(10);
         location.BorderBrush = ShellEdge;
         location.BorderThickness = new(1);
@@ -124,8 +132,6 @@ internal sealed partial class BrowserWindow : Window
         appearanceToggle = head.Add(AppearanceButton(), 10);
         profileButton = head.Add(Tool("\uE77B", "Profiles", ShowProfiles), 11);
         more = head.Add(Tool("\uE712", "Menu  Alt+F", MainMenu), 12);
-        head.Add(progress, 0, 0, 13);
-        SetupFullScreenExit();
         layout.Add(side, 0, 2);
         side.Add(spaceButton);
         tabsScroll.Content = tabColumn;
@@ -153,9 +159,13 @@ internal sealed partial class BrowserWindow : Window
         toast.Padding = new(16, 10, 16, 10);
         toast.CornerRadius = new(10);
         toast.MaxWidth = 600;
+        // Skip initial template work for controls that require a page.
+        foreach (var control in new[] { back, forward, refresh, homeButton, copyLink, location,
+            bookmarkButton, shield, downloadButton, appearanceToggle }) control.Visible(false);
         Content = root;
         EnableFileDrops();
         SetupToolbarInput();
+        foreach (var control in head.Children.OfType<Button>().Append(copyLink)) PressFeedback(control);
         root.RequestedTheme = WindowTheme(state.Theme);
         root.ActualThemeChanged += (_, _) => { if (ready && !quitting) Paint(); };
         root.Loaded += RootLoaded;
@@ -194,6 +204,9 @@ internal sealed partial class BrowserWindow : Window
             DismissFind();
             ReleaseDownloads();
             StopUpdateDownload();
+            copyTimer.Stop();
+            completeTimer.Stop();
+            ReleasePress();
             saveTimer.Stop();
             toastTimer.Stop();
             idle.Stop();
@@ -221,8 +234,7 @@ internal sealed partial class BrowserWindow : Window
         Paint();
         LayoutPages();
         idle.Start();
-        if (state.ShieldOn)
-            _ = Task.Run(() => Shield.Size);
+        LaunchCache.Finish();
         if (Current.IsBlank)
             DispatcherQueue.TryEnqueue(() => { if (Current.IsBlank && overlay == null) ShowAddress(); });
         if (state.ChangedToRegular)
@@ -235,6 +247,17 @@ internal sealed partial class BrowserWindow : Window
         if (runChecks)
         {
             App.TraceCheck($"TIMING process to first layout {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:F0} ms");
+            if (Environment.GetEnvironmentVariable("SIFT_TEST_STARTUP") is "base" or "cache")
+            {
+                await Task.Yield();
+                root.UpdateLayout();
+                var input = pages.GetValueOrDefault(Current.Id)?.Input;
+                bool shown = input is { IsLoaded: true, ActualWidth: > 0, IsEnabled: true };
+                App.TraceCheck($"TIMING ready {shown} {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:F0} ms");
+                Environment.ExitCode = shown ? 0 : 1;
+                Close();
+                return;
+            }
             await Task.Delay(500);
             await SelfTest();
         }
@@ -251,7 +274,7 @@ internal sealed partial class BrowserWindow : Window
         side.BorderThickness = Quiet ? new(0, 0, 1, 0) : new(0);
         seam.Visible(Quiet && side.Visibility == Visibility.Visible);
         menuSurface.CornerRadius = new(Quiet ? 10 : 14);
-        location.CornerRadius = new(Quiet ? 7 : 10);
+        location.CornerRadius = new(Quiet ? 12 : 10);
         location.BorderThickness = new(Quiet ? 0 : 1);
         location.Height = Quiet ? 28 : 31;
         location.HorizontalContentAlignment = Quiet ? H.Center : H.Stretch;
@@ -302,6 +325,7 @@ internal sealed partial class BrowserWindow : Window
         location.Width = Quiet
             ? Math.Clamp(available - (root.ActualWidth >= 635 ? 8 : root.ActualWidth >= 520 ? 6 : root.ActualWidth >= 425 ? 4 : 3) * 29 - 40, 66, 440)
             : Math.Clamp(available - 32 * (root.ActualWidth >= 720 ? 12 : root.ActualWidth >= 635 ? 10 : root.ActualWidth >= 555 ? 9 : root.ActualWidth >= 520 ? 6 : 5) - 82, 52, 514);
+        UpdateCopyAction();
         addonButton.Visible(root.ActualWidth >= 555);
         appearanceToggle.Visible(!Quiet && root.ActualWidth >= 480);
         homeButton.Visible(!Quiet && root.ActualWidth >= 720 && (!Current.IsBlank || state.HomePage.Length != 0));
@@ -345,11 +369,18 @@ internal sealed partial class BrowserWindow : Window
         forward.Opacity = goForward ? 1 : .4;
         refresh.Visible(has && root.ActualWidth >= 425);
         location.Visible(has && root.ActualWidth >= 355);
+        UpdateCopyAction();
         shield.Visible(has && !textView && !t.Local && root.ActualWidth >= 600);
         bookmarkButton.Visible(!Quiet && has && !t.Local && root.ActualWidth >= 565);
-        exitFull.Visible(full);
-        progress.IsIndeterminate = loading;
-        progress.Visible(loading);
+        if (full && exitFull.Child == null) SetupFullScreenExit();
+        if (exitFull.Child != null) exitFull.Visible(full);
+        if (loading && progress == null)
+            progress = head.Add(new ProgressBar { Height = 2, VerticalAlignment = V.Bottom, IsHitTestVisible = false, Visibility = Visibility.Collapsed }, 0, 0, 13);
+        if (progress != null && progress.IsIndeterminate != loading)
+        {
+            progress.IsIndeterminate = loading;
+            progress.Visible(loading);
+        }
         Set(back, "\uE72B", Ink);
         Set(forward, "\uE72A", Ink);
         Set(homeButton, "\uE80F", Ink);
@@ -360,7 +391,7 @@ internal sealed partial class BrowserWindow : Window
         var marked = !t.Local && state.Bookmarks.Any(x => x.Url == t.Url);
         Set(bookmarkButton, marked ? "\uE735" : "\uE734", marked ? Accent : Ink);
         Name(bookmarkButton, marked ? "Remove bookmark  Ctrl+D" : "Bookmark page  Ctrl+D");
-        location.Background = Quiet ? Clear : Ground;
+        location.Background = Quiet ? Ground : Tile;
         bool insecure = t.Url.StartsWith("http:", StringComparison.OrdinalIgnoreCase);
         if (addressTitle == null || addressIcon == null || privateLabel == null)
         {
@@ -538,8 +569,14 @@ internal sealed partial class BrowserWindow : Window
             Notify("No recently closed tabs");
             return;
         }
-        var (t, index) = closed[0];
-        closed.RemoveAt(0);
+        RestoreTab(closed[0].Tab);
+    }
+    void RestoreTab(BrowserTab tab)
+    {
+        int match = closed.FindIndex(entry => entry.Tab == tab);
+        if (match < 0 || tab.Private || tab.Local || !Navigation.Web(tab.Url)) return;
+        var (t, index) = closed[match];
+        closed.RemoveAt(match);
         int pinned = Here.Tabs.TakeWhile(tab => tab.Pinned).Count();
         int position = t.Pinned ? Math.Clamp(index, 0, pinned) : Math.Clamp(index, pinned, Here.Tabs.Count);
         Here.Tabs.Insert(position, t);

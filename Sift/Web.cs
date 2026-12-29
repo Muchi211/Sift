@@ -121,8 +121,11 @@ internal sealed partial class BrowserWindow
         }
         catch { if (environment == task) environment = null; throw; }
     }
+    static readonly Lazy<Task<int>> ruleWarmup = new(() => Task.Run(() => Shield.Size));
     async Task InitializeWeb(PageState p)
     {
+        // Start the index and WebView2 together. A blank tab needs neither.
+        var rules = state.ShieldOn ? ruleWarmup.Value : null;
         var env = await Engine();
         if (p.Disposed)
             return;
@@ -142,6 +145,7 @@ internal sealed partial class BrowserWindow
         };
         p.Body.Children.Insert(0, view);
         await view.EnsureCoreWebView2Async(env, controller);
+        if (rules != null) await rules;
         if (p.Disposed || p.View != view)
             return;
         var core = view.CoreWebView2 ?? throw problem ?? new InvalidOperationException("WebView2 did not return a page.");

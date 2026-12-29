@@ -167,6 +167,7 @@ public sealed class Session
     {
         get; set;
     }
+    public bool QuickMotion { get; set; }
     public bool ReduceMotion
     {
         get; set;
@@ -241,13 +242,15 @@ public sealed class Session
         foreach (var s in Spaces)
         {
             s.Normalize();
+            bool repaired = false;
             foreach (var t in s.Tabs)
                 if (t.Id == Guid.Empty || !ids.Add(t.Id))
                 {
                     t.Id = Guid.NewGuid();
                     ids.Add(t.Id);
+                    repaired = true;
                 }
-            s.Normalize();
+            if (repaired) s.Normalize();
         }
         ProfileDefaultsVersion = Math.Max(ProfileDefaultsVersion, 1);
         if (!Navigation.Web(HomePage)) HomePage = "";

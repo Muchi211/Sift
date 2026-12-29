@@ -55,9 +55,83 @@ internal sealed partial class BrowserWindow
     }
 
     void ShowClearData() => DataPanel();
+    readonly DispatcherTimer copyTimer = new() { Interval = TimeSpan.FromMilliseconds(1200) };
+    readonly DispatcherTimer completeTimer = new() { Interval = TimeSpan.FromMilliseconds(1060) };
+    Guid copiedTab;
+    string? copiedUrl;
+    bool completedPrivate;
+    bool DownloadConfirmed => completeTimer.IsEnabled && completedPrivate == Current.Private;
+    void SetupConfirmations()
+    {
+        copyTimer.Tick += (_, _) =>
+        {
+            copyTimer.Stop();
+            copiedUrl = null;
+            if (!quitting) UpdateCopyAction();
+        };
+        completeTimer.Tick += (_, _) =>
+        {
+            completeTimer.Stop();
+            if (!quitting) RefreshDownloadButton();
+        };
+    }
+    void ConfirmDownload()
+    {
+        if (quitting) return;
+        completedPrivate = Current.Private;
+        completeTimer.Stop();
+        completeTimer.Start();
+        RefreshDownloadButton();
+        if (downloadButton.Content is FontIcon icon) OpacityIn(icon, .35f, 160);
+    }
+    void UpdateCopyAction()
+    {
+        var tab = Current;
+        bool show = !tab.IsBlank && !tab.Local && root.ActualWidth >= 555 && location.Width >= 200;
+        if (copiedTab != tab.Id || copiedUrl != tab.Url)
+        {
+            if (copyTimer.IsEnabled) copyTimer.Stop();
+            copiedUrl = null;
+        }
+        copyLink.Visible(show);
+        double pad = show ? 32 : 9;
+        if (location.Padding.Right != pad) location.Padding = new(pad, 0, pad, 0);
+        if (!show || copyLink.Content is not FontIcon icon) return;
+        bool copied = copyTimer.IsEnabled;
+        string glyph = copied ? "\uE73E" : "\uE8C8";
+        if (icon.Glyph != glyph)
+        {
+            icon.Glyph = glyph;
+            OpacityIn(icon, .46f, 150);
+        }
+        icon.Foreground = copied ? Good : Muted;
+        Name(copyLink, copied ? "Link copied" : "Copy address  Ctrl+Shift+L\nRight-click for more formats");
+    }
+    static string PageReference(string title, string url, bool markdown)
+    {
+        title = Navigation.Clean(title);
+        if (title.Length == 0) title = Navigation.Authority(url);
+        if (!markdown) return title + Environment.NewLine + url;
+        title = title.Replace("\\", "\\\\").Replace("[", "\\[").Replace("]", "\\]")
+            .Replace("<", "&lt;").Replace(">", "&gt;");
+        return "[" + title + "](<" + url.Replace("<", "%3C").Replace(">", "%3E")
+            .Replace("\\", "%5C").Replace("\r", "%0D").Replace("\n", "%0A") + ">)";
+    }
+    void CopyPageLink(bool withTitle, bool markdown = false)
+    {
+        var tab = Current;
+        if (tab.Local || !Navigation.Web(tab.Url)) return;
+        var value = withTitle ? PageReference(tab.Label, tab.Url, markdown) : tab.Url;
+        if (!CopyText(value, markdown ? "Markdown link copied" : withTitle ? "Title and address copied" : "Address copied")) return;
+        copiedTab = tab.Id;
+        copiedUrl = tab.Url;
+        copyTimer.Stop();
+        copyTimer.Start();
+        UpdateCopyAction();
+    }
     void CopyAddress()
     {
-        if (!Current.Local && Navigation.Web(Current.Url)) CopyText(Current.Url);
+        if (!Current.Local && Navigation.Web(Current.Url)) CopyPageLink(false);
         else Notify("Open a website to copy its address.");
     }
     void AddressActions()
@@ -67,6 +141,9 @@ internal sealed partial class BrowserWindow
         if (!Current.Local && Navigation.Web(Current.Url))
         {
             m.Option("Copy address    Ctrl+Shift+L", CopyAddress, "\uE8C8");
+            m.Option("Copy title and address", () => CopyPageLink(true), "\uE71B");
+            m.Option("Copy Markdown link", () => CopyPageLink(true, true), "\uE71B");
+            m.Divider();
             m.Option("Open in a new tab", () => NewTab(Current.Url, Current.Private), "\uE710");
         }
         m.Option("Paste and go", PasteAddress, "\uE77F");

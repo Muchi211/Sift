@@ -5,7 +5,7 @@
 # Sift for Windows
 
 A quiet place to search, read and switch between spaces.  
-Windows 10 and 11 · x64 · Preview 0.7.0 · No Sift account required
+Windows 10 and 11 · x64 · Preview 0.8.0 · No Sift account required
 
 **[Download for Windows](https://github.com/Muchi211/Sift/releases/latest)** &nbsp; · &nbsp; [Quick start](Start-here.txt) &nbsp; · &nbsp; [What’s new](#whats-new)
 
@@ -17,16 +17,17 @@ Windows 10 and 11 · x64 · Preview 0.7.0 · No Sift account required
 
 **First install** · Review the [Microsoft component terms](Notices/WinAppSDK-License.txt) before downloading. Choose **Setup** for an installed copy or **Portable** to run from a folder. The portable 7z and ZIP have identical contents. Choose 7z for the smallest download if your extractor supports it. The Windows binaries are unsigned. Sift checks a separately signed manifest for updates.
 
-**Size on Windows** · The portable 7z download is 21.6 MB and the setup ZIP is 27.6 MB. Each version contains 93.0 MB of application files, including .NET and WinUI. Sift uses the shared Evergreen WebView2 runtime. Personal profiles, cache and optional extension downloads use additional space.
+**Size on Windows** · The portable 7z download is about 21.5 MB and the setup ZIP is about 27.5 MB. Each version contains about 92.6 MB of application files, including .NET and WinUI. Sift uses the shared Evergreen WebView2 runtime. Personal profiles, cache and optional extension downloads use additional space.
 
 For a smaller footprint on NTFS, close Sift, right-click the extracted portable folder and choose **Properties → Advanced → Compress contents to save disk space**. Apply to the folder, subfolders and files. The test copy used about 58 MB with Windows compression. Actual space varies by drive. Clear the same checkbox to undo it.
 
 ## What’s new
 
-- **One field for addresses, searches and commands.** Type a website or a query on a new tab. Try `privacy settings` or `open NoMusic` for a local command. Select the search result underneath to search for the same words online.
-- **More room for the page.** The default layout uses a slim window bar, a neutral tab column and a full-width page. Press **Ctrl+S** to hide or restore the column. Pinned tabs arrange themselves in balanced rows. The close button appears on the active tab and on hover or keyboard focus.
-- **Searchable Settings.** Press **Ctrl+,** and type a feature name. Under **General**, enable **Show full toolbar** to bring back the previous toolbar and start layout. The choice stays with your profile.
-- **Still close at hand.** Press **Ctrl+K** for tabs and tools, **Ctrl+Shift+E** for extensions, **Ctrl+Alt+F** for NoMusic or **Ctrl+O** for local files.
+- **Faster startup.** A blank tab opens without loading the web engine or unpacking the domain list. On a regular launch, Sift can reuse a small local .NET startup cache. It validates your session as it builds the window.
+- **Motion you can tune.** Try **Settings → General → Animations → Smooth, Quick or Off**. Tab highlights, panels and presses use timing adapted from [Search](https://github.com/driceroland/Search/blob/92ae8dfb771c00b4b7eb3764d0001888b1a53f38/Sources/Search/Design.swift). Battery saver switches Smooth to Quick. Windows can turn effects off.
+- **A new tab with useful shortcuts.** Open bookmarks, history, downloads or a file below the search field. Click the magnifier to change providers. Choose **Search only** with the pencil to hide the shortcuts. Private tabs leave out saved sites.
+- **Tab controls where you use them.** Right-click a tab and choose **Move tab** to reorder it or move it to another space. Press **Ctrl+K** to search tabs and tools, or **Ctrl+S** to hide the sidebar. **Ctrl+H** lists recently closed regular sites for this window, even with saved history off. Private tabs and files stay out of this in-memory list.
+- **Small confirmations.** Click the copy icon next to the address or right-click for the title and URL or a Markdown link. Open **Ctrl+J** to see transfer speed while a file downloads.
 
 <details>
 <summary><strong>Screenshots and shortcuts</strong></summary>
@@ -34,6 +35,8 @@ For a smaller footprint on NTFS, close Sift, right-click the extracted portable 
 | Pinned tabs | Settings |
 | --- | --- |
 | [![Five pinned tabs](Screenshots/pins.png)](Screenshots/pins.png) | [![Settings in dark mode](Screenshots/settings.png)](Screenshots/settings.png) |
+| **Address tools** | **Download progress** |
+| [![Address tools](Screenshots/page-tools.png)](Screenshots/page-tools.png) | [![Download progress](Screenshots/downloads.png)](Screenshots/downloads.png) |
 | **Extension manager** | **Media controls** |
 | [![Manage extensions](Screenshots/addons.png)](Screenshots/addons.png) | [![HaramBlur and all-media controls](Screenshots/media-options.png)](Screenshots/media-options.png) |
 | **Search within PDFs** | **English and Arabic documents** |
@@ -59,7 +62,7 @@ The setup ZIP contains the per-user Windows installer. Close Sift, extract the f
 
 **Website sign-ins.** Regular tabs are the default. They use the same local website profile after a tab closes. Persistent cookies can survive browser restarts until the site expires or revokes them. Sift never copies temporary cookies into permanent storage. Press Ctrl+Shift+N for a private tab. Sift history and tab restore start off.
 
-This is a preview. The 0.6.0 [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52338346026) passed 33 checks in WebView2 158 using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
+This is a preview. The 0.7.0 [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52503244142) ran using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
 
 </details>
 
@@ -83,7 +86,7 @@ Press **Ctrl+K** to search tabs and tools. Type `dark`, `bookmarks` or `updates`
 - **Tabs.** Use the × on the active tab, middle-click, **Ctrl+W** or **Ctrl+F4** to close a tab. **Ctrl+Shift+T** reopens a regular website. Right-click a tab for pinning, duplication and bulk close actions. Bulk close keeps pinned tabs, tabs in the other browsing mode and tabs with active website downloads. **Ctrl+T** keeps private tabs private. **Ctrl+N** always opens a regular tab.
 - **Navigation.** **Alt+Home** uses the page selected in Settings. The default opens a blank tab. Right-click the address for copy or paste and go. **Ctrl+Shift+L** copies the page address. **Ctrl+D** toggles a bookmark. **Ctrl+Shift+D** bookmarks the regular web tabs in this Space.
 - **Page tools.** Use **Ctrl+F** to find text, **F3** and **Shift+F3** to move between matches, **Ctrl+P** for web print preview, and **Ctrl+plus**, **Ctrl+minus** or **Ctrl+0** for zoom. Full-page keyboard zoom adjusts document scale independently of WebView2's native wheel zoom. Reader, PDF and text-file searches run locally. PDFs and images have dedicated zoom controls.
-- **Performance.** Sift reuses toolbar elements, tab controls, color brushes and the current single-pane layout. The app skips unchanged session writes and reuses the active site's hostname during request filtering. Animations follow Windows preferences and the Reduce animations switch. The WebView2 engine starts on demand.
+- **Performance.** Sift reuses toolbar elements, tab controls, color brushes and the current single-pane layout. The app skips unchanged session writes and reuses the active site's hostname during request filtering. Choose Smooth, Quick or Off under General. Windows animation settings take priority. The WebView2 engine starts on demand.
 
 **Ctrl+Alt+B** opens HaramBlur. It uses the original project's 0.2.6 sources from [this revision](https://github.com/alganzory/HaramBlur/tree/f47000ef21d2c067e0c0290e96c14968b56d459c). The locally built content script is accompanied by its complete source and build instructions in [AddOns/HaramBlur](AddOns/HaramBlur/BUILD.txt). Sift checks the remaining runtime files on download before requesting registration in the regular profile. Chrome offscreen APIs and the settings popup might be unavailable. Use **Open detection settings** to reach the developer’s popup when supported. Detected items uses the extension’s markers in regular tabs. Original leaves its behavior alone, Blur applies a selected strength, and Block covers tagged items in black. Detection can miss content. Visual coverage leaves media requests and audio intact.
 

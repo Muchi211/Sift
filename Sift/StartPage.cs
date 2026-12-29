@@ -15,13 +15,14 @@ internal sealed partial class BrowserWindow
         EndPoint = new Windows.Foundation.Point(.84, 1)
     };
     static readonly string[] StartColors = ["Mist", "Sage", "Sand", "Lilac", "Plain"];
-    // Mist used to be the implicit background, before the plain field was
-    // available. A later manual choice of Mist should always be respected.
-    string EffectiveStartColor => Quiet && !state.CustomStartColor && state.StartColor == "Mist" ? "Plain" : state.StartColor;
+    // Both Plain and Mist have been implicit defaults. Only change automatic
+    // colors. Choosing any swatch, including Plain, takes precedence.
+    string EffectiveStartColor => Quiet && !state.CustomStartColor && state.StartColor is ("Mist" or "Plain")
+        ? state.SimpleStart ? "Plain" : "Mist" : state.StartColor;
     static (uint Top, uint Middle, uint Base) StartShades(string name, bool night) => (name, night) switch
     {
-        ("Mist", false) => (0xffffff, 0xfafcff, 0xeaf2ff),
-        ("Mist", true) => (0x1c1e22, 0x1b1f26, 0x192436),
+        ("Mist", false) => (0xfefefe, 0xf7f9fc, 0xe6eefb),
+        ("Mist", true) => (0x1c1d20, 0x1c1f25, 0x172337),
         ("Sage", false) => (0xfcfdf9, 0xf3f8f4, 0xe0eee6),
         ("Sage", true) => (0x202322, 0x1d2625, 0x1b3531),
         ("Sand", false) => (0xfffcf9, 0xfff8ee, 0xf9e6d6),
@@ -46,6 +47,120 @@ internal sealed partial class BrowserWindow
         Apply(privateFill, EffectiveStartColor == "Plain" ? "Plain" : "Lilac");
     }
 
+    Button SearchOptionsButton(PageState page)
+    {
+        var tab = page.Tab;
+        var label = (tab.Private ? "Private tab · " : "") + state.Engine + " · Search and display options";
+        var mark = Stack(6, true);
+        mark.Children.Add(Icon(tab.Private ? "\uE72E" : "\uE721", 16, Muted));
+        if (Quiet) mark.Children.Add(Icon("\uE70D", 9, Muted));
+        Button button = null!;
+        button = Clickable(mark, label, () =>
+        {
+            if (page.Disposed || !tab.IsBlank) return;
+            FocusPane(tab);
+            var menu = new SiftMenu();
+            void Pick(string engine, bool text)
+            {
+                if (page.Disposed || !tab.IsBlank || Current != tab) return;
+                if (state.Engine != engine || state.TextFirst != text)
+                {
+                    state.Engine = engine;
+                    state.TextFirst = text;
+                    Dirty();
+                    RefreshBlanks();
+                }
+                if (page.Input is { } input)
+                {
+                    void Restore()
+                    {
+                        if (quitting || page.Disposed || Current != tab || page.Input != input || overlay != null || MenuOpen)
+                            return;
+                        input.Focus(FocusState.Programmatic);
+                        input.Select(input.Text.Length, 0);
+                    }
+                    if (input.IsLoaded) Restore();
+                    else DispatcherQueue.TryEnqueue(() => Restore());
+                }
+            }
+            foreach (var engine in Navigation.Engines.Keys)
+                menu.Option(engine, () => Pick(engine, state.TextFirst), engine == state.Engine ? "\uE73E" : null);
+            menu.Divider();
+            menu.Option("Full pages", () => Pick(state.Engine, false), !state.TextFirst ? "\uE73E" : null);
+            menu.Option("Text view", () => Pick(state.Engine, true), state.TextFirst ? "\uE73E" : null);
+            menu.Divider();
+            menu.Option(tab.Private ? "New regular tab    Ctrl+N" : "New private tab    Ctrl+Shift+N", () => NewTab("", !tab.Private));
+            OpenMenu(menu, button, "Search options");
+        }, 32);
+        button.Padding = new(6, 0, 6, 0);
+        button.CornerRadius = new(9);
+        return button;
+    }
+
+    StackPanel StartSignature(bool priv)
+    {
+        var title = Stack(10, true);
+        title.HorizontalAlignment = H.Center;
+        title.VerticalAlignment = V.Bottom;
+        title.Margin = new(0, 0, 0, 22);
+        title.IsHitTestVisible = false;
+        title.Children.Add(new Image { Source = NewTabMark, Width = 32, Height = 32 });
+        var word = Text("Sift", 28, Ink, true);
+        word.CharacterSpacing = -28;
+        title.Children.Add(word);
+        if (priv)
+        {
+            title.Children.Add(new Border
+            {
+                Child = Text("Private", 12, Muted, true), Padding = new(9, 3, 9, 4), CornerRadius = new(9),
+                BorderBrush = Line, BorderThickness = new(1), Background = Ground, VerticalAlignment = V.Center
+            });
+        }
+        return title;
+    }
+
+    StackPanel StartTools(PageState page, Grid frame)
+    {
+        var tools = Stack(6, true);
+        tools.Margin = new(0, 14, 0, 0);
+        tools.HorizontalAlignment = H.Center;
+        var labels = new List<TextBlock>(4);
+        void ToolLink(string glyph, string label, string keys, Action open)
+        {
+            var group = Stack(7, true);
+            group.Children.Add(Icon(glyph, 14, Muted));
+            var text = Text(label, 12.5, Muted);
+            labels.Add(text);
+            group.Children.Add(text);
+            var item = Clickable(group, label + "  " + keys, () =>
+            {
+                if (page.Disposed || !page.Tab.IsBlank) return;
+                FocusPane(page.Tab);
+                if (Current == page.Tab) open();
+            }, 32);
+            item.CornerRadius = new(9);
+            item.Padding = new(10, 0, 10, 0);
+            item.Resources["ButtonBackgroundPointerOver"] = Brush(0x708299, 26);
+            PressFeedback(item);
+            tools.Children.Add(item);
+        }
+        if (!page.Tab.Private)
+        {
+            ToolLink("\uE734", "Bookmarks", "Ctrl+Shift+B", () => ShowPanel("Bookmarks"));
+            ToolLink("\uE81C", "History", "Ctrl+H", () => ShowPanel("History"));
+        }
+        ToolLink("\uE896", "Downloads", "Ctrl+J", ShowDownloads);
+        ToolLink("\uE838", "Open file", "Ctrl+O", ChooseFiles);
+        // The panel stretches to the available width even in a split. Observe
+        // that parent, not the labels' own size, to avoid layout oscillation.
+        frame.SizeChanged += (_, e) =>
+        {
+            bool show = e.NewSize.Width >= (page.Tab.Private ? 242 : 462);
+            foreach (var label in labels) label.Visible(show);
+        };
+        return tools;
+    }
+
     void ShowStartOptions()
     {
         var panel = GridOf(null, [Auto, Star()]);
@@ -58,6 +173,7 @@ internal sealed partial class BrowserWindow
         panel.Add(Scroller(body), 0, 1);
         void SaveChoices()
         {
+            UpdateStartColor();
             RefreshBlanks();
             Save(true);
             ShowStartOptions();

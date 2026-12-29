@@ -10,7 +10,43 @@ public sealed class DownloadEntry(bool isPrivate, string path, string host)
     public string Host { get; } = host;
     public long Received { get; set; }
     public long Total { get; set; } = -1;
-    public TransferState State { get; set; }
+    TransferState state;
+    public TransferState State
+    {
+        get => state;
+        set
+        {
+            if (state == value) return;
+            state = value;
+            sampledAt = null;
+            BytesPerSecond = 0;
+        }
+    }
+    long? sampledAt;
+    long sampledBytes;
+    public long BytesPerSecond { get; private set; }
+
+    // Both download backends report cumulative bytes. Sample the existing
+    // callbacks over at least half a second, without a timer per download.
+    public void ReportProgress(long received, long total, long elapsedMilliseconds)
+    {
+        long previous = Received;
+        Received = received;
+        Total = total;
+        if (!Active) return;
+        if (sampledAt is not long start || received < previous || elapsedMilliseconds < start)
+        {
+            sampledAt = elapsedMilliseconds;
+            sampledBytes = received;
+            BytesPerSecond = 0;
+            return;
+        }
+        long interval = elapsedMilliseconds - start;
+        if (interval < 500) return;
+        BytesPerSecond = (long)Math.Round((received - sampledBytes) * 1000d / interval);
+        sampledAt = elapsedMilliseconds;
+        sampledBytes = received;
+    }
     public bool Resumable { get; set; }
     public bool Active => State == TransferState.Active;
     public bool Finished => !Active && !Resumable;
@@ -27,7 +63,8 @@ public sealed class DownloadEntry(bool isPrivate, string path, string host)
         _ => Total > 0 ? $"{Percent:0}%" : "Downloading"
     };
     public string Description => Label + "  ·  " + LocalFiles.Size(Received) +
-        (Total > 0 && State != TransferState.Complete ? " of " + LocalFiles.Size(Total) : "");
+        (Total > 0 && State != TransferState.Complete ? " of " + LocalFiles.Size(Total) : "") +
+        (Active && BytesPerSecond > 0 ? "  ·  " + LocalFiles.Size(BytesPerSecond) + "/s" : "");
     public static string Destination(string folder, string suggested)
     {
         // Retain WebView2's file type. Never overwrite a previous download or change a suffix.

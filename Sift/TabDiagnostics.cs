@@ -76,6 +76,7 @@ internal sealed partial class BrowserWindow
         await Task.Delay(80);
         var original = cells.Single(c => c.Tab == first).Hit;
         var originalTools = bottomTools.Child;
+        var originalSpace = spaceButton.Child;
         QueueShortcut(Key.T, ctrl);
         await PumpUntil(() => Current != first);
         var middle = Current;
@@ -91,6 +92,11 @@ internal sealed partial class BrowserWindow
         check("Vertical tabs keep separate select and close targets", UsableButtons());
         if (Quiet)
         {
+            check("Space heading counts open tabs without changing its button",
+                originalSpace is Button && originalSpace == spaceButton.Child && spaceTabCount?.Text == "3");
+            check("Active tab's colour and rim are decorative",
+                cells.Single(c => c.Selected).Marker is { BorderThickness.Left: 1,
+                    IsHitTestVisible: false, Child: Border { IsHitTestVisible: false } });
             var other = cells.Single(c => c.Tab == middle);
             other.Hovered = true;
             UpdateQuietRow(other);
@@ -139,6 +145,8 @@ internal sealed partial class BrowserWindow
         await CheckSidebarActions("Search tabs", "Tabs");
         await InvokeClose(middle, "Inactive tab closes from its own button");
         check("Closing a background tab keeps selection and sibling controls", Current == secret && cells[0].Hit == original);
+        if (Quiet)
+            check("Count follows a background tab close", spaceTabCount?.Text == "2" && spaceButton.Child == originalSpace);
         check("Tab changes reuse sidebar tools", originalTools != null && originalTools == bottomTools.Child);
 
         var pinned = Here.Add();
@@ -187,6 +195,24 @@ internal sealed partial class BrowserWindow
         Select(busy);
         Select(next);
         pages[busy.Id].Downloads = 1;
+        var originalPage = pages[busy.Id];
+        var moves = new SiftMenu();
+        AddMoveOptions(moves, busy);
+        var firstMove = moves.Items.SingleOrDefault()?.Child?.Items.FirstOrDefault();
+        firstMove?.Run?.Invoke();
+        check("First position stays after pins and preserves the active page and transfer",
+            firstMove is { Enabled: true, Text: "First position" } && Current == next &&
+            Here.Tabs.SequenceEqual(new[] { first, busy, anchor, next, otherMode }) &&
+            pages[busy.Id] == originalPage && originalPage.Downloads == 1);
+        moves = new SiftMenu();
+        AddMoveOptions(moves, busy);
+        var options = moves.Items.SingleOrDefault()?.Child?.Items;
+        var lastMove = options?.FirstOrDefault(i => i.Text == "Last position");
+        lastMove?.Run?.Invoke();
+        check("Last position restores order without reopening the tab",
+            options?.FirstOrDefault()?.Enabled == false && lastMove?.Enabled == true &&
+            Here.Tabs.SequenceEqual(new[] { first, anchor, next, otherMode, busy }) &&
+            Current == next && pages[busy.Id] == originalPage);
         CloseRelatedTabs(anchor, true);
         check("Close below keeps pinned, private and downloading tabs", Current == anchor &&
             !Here.Tabs.Contains(next) && Here.Tabs.SequenceEqual(new[] { first, anchor, otherMode, busy }));
@@ -200,16 +226,34 @@ internal sealed partial class BrowserWindow
         await PumpUntil(() => !Here.Tabs.Contains(anchor));
         check("Ctrl+F4 closes a tab", Here.Tabs.Count == 1 && Current == first);
 
-        // A closed page is kept in memory. Clear the synthetic address before
-        // testing reinsertion so this UI test never contacts a remote site.
+        // Represent a closed site without using the live network.
         first.Url = "https://example.com/";
         CloseTab(first);
         check("Last page leaves a usable start tab", Current != first && Current.IsBlank && closed.Count == 1);
         var replacement = Current;
-        first.Url = "";
+        ShowPanel("History");
+        root.UpdateLayout();
+        check("History offers restore and forget for a closed regular site",
+            Buttons(sheet).Any(b => AutomationProperties.GetName(b).StartsWith("Restore ")) &&
+            Buttons(sheet).Any(b => AutomationProperties.GetName(b).StartsWith("Forget ")));
+        Dismiss(false);
+        NewTab("", true);
+        ShowPanel("History");
+        root.UpdateLayout();
+        check("Private history omits the regular undo list", !Buttons(sheet).Any(b =>
+            AutomationProperties.GetName(b).StartsWith("Restore ")));
+        Dismiss(false);
+        CloseTab(Current);
+        // Preload a local stand-in so Select does not navigate to the test URL.
+        var restoredPage = new PageState(first, Ground);
+        pages.Add(first.Id, restoredPage);
+        stage.Add(restoredPage.Frame);
+        restoredPage.Frame.Visible(false);
         QueueShortcut(Key.T, ctrl | shift);
         await PumpUntil(() => Current == first);
         check("Ctrl+Shift+T restores the previous tab position", Current == first && Here.Tabs[0] == first && closed.Count == 0);
+        first.Url = "";
+        EnsureBlank(restoredPage);
         CloseTab(replacement);
     }
 }

@@ -39,7 +39,8 @@ internal sealed partial class BrowserWindow
         try
         {
             Verify("Microsoft component terms are bundled for offline review", App.ComponentTerms().Length > 10000);
-            Verify("Runtime includes the complete verified filter list", Shield.Size > 195000);
+            Verify("Blank launch needs no page progress UI, hidden strip, web engine or filter warm-up",
+                progress == null && horizontalViewport == null && environment == null && !ruleWarmup.IsValueCreated);
             Verify("WinUI window attached", root.IsLoaded && root.ActualHeight > 0 && root.ActualWidth > 0);
             var pendingSave = saveTimer.IsEnabled;
             RequestRedraw();
@@ -64,10 +65,14 @@ internal sealed partial class BrowserWindow
             {
                 App.TraceCheck("Runtime " + CoreWebView2Environment.GetAvailableBrowserVersionString());
                 await MediaTests(Verify);
+                Verify("First web engine waits for the complete verified filter list",
+                    ruleWarmup.IsValueCreated && ruleWarmup.Value.IsCompletedSuccessfully &&
+                    Shield.Size > 195000 && Shield.Blocks("a8clk.011330.jp", "sift-media-test.invalid"));
                 await AddonTests(Verify);
                 await AddonRuntimeTests(Verify);
                 return;
             }
+            Verify("Runtime includes the complete verified filter list", Shield.Size > 195000);
             state.PrivateByDefault = true;
             NewTab();
             var testPrivate = Current;
@@ -225,6 +230,14 @@ internal sealed partial class BrowserWindow
             Travel(1);
             await Until(() => !second.Loading);
             Verify("Text history forward", Navigation.Host(other.Url) == "www.w3.org" && second.Article != null);
+            root.UpdateLayout();
+            Verify("Address bar has a dedicated copy target", copyLink.IsLoaded && copyLink.ActualWidth >= 24 &&
+                copyLink.Visibility == Visibility.Visible && copyLink.IsHitTestVisible);
+            AddressActions();
+            Verify("Address menu includes Markdown copy", menuButtons.Any(b =>
+                AutomationProperties.GetName(b).StartsWith("Copy Markdown link")));
+            await Capture("page-tools");
+            CloseMenu();
             var lazy = Here.Add("https://example.net/", false, false);
             Verify("Background page lazy", !pages.ContainsKey(lazy.Id));
             var secret = Here.Add("", true);
@@ -410,7 +423,7 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 7, 0));
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 8, 0));
             {
                 var originalTab = Current;
                 NoteRelease(InstalledVersion);

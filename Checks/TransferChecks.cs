@@ -30,6 +30,23 @@ internal static class TransferChecks
     {
         const string link = "https://example.org/Downloads/Guide%20book.pdf?test=sample";
         const string repo = SiftUpdate.Repo;
+        var sample = new DownloadEntry(false, "example.pdf", "example.org");
+        sample.ReportProgress(0, -1, 1000);
+        sample.ReportProgress(300, -1, 1499);
+        check("Short transfer bursts wait for a stable rate", sample.BytesPerSecond == 0 && !sample.Description.Contains("/s"));
+        sample.ReportProgress(512, -1, 1500);
+        check("Unknown-length download shows sampled speed", sample.BytesPerSecond == 1024 && sample.Description.Contains("1 KB/s"));
+        sample.State = TransferState.Paused;
+        check("Paused transfer clears speed", sample.BytesPerSecond == 0 && !sample.Description.Contains("/s"));
+        sample.State = TransferState.Active;
+        sample.ReportProgress(512, 8192, 12000);
+        sample.ReportProgress(2560, 8192, 13000);
+        check("Resume excludes paused time", sample.BytesPerSecond == 2048 && sample.Description.Contains("2 KB/s"));
+        sample.ReportProgress(0, 8192, 13010);
+        check("Restart from zero clears the previous rate", sample.BytesPerSecond == 0);
+        sample.ReportProgress(1024, 8192, 13510);
+        sample.State = TransferState.Complete;
+        check("Completed transfer clears speed", sample.BytesPerSecond == 0 && !sample.Description.Contains("/s"));
         check("Update navigation only accepts canonical release targets", SiftUpdate.IsCheckPage(SiftUpdate.Latest) &&
             SiftUpdate.IsCheckPage(repo + "/releases/tag/v0.3.0") && !SiftUpdate.IsCheckPage(repo + "/releases/tag/v0.3.0?x=1") &&
             !SiftUpdate.IsCheckPage("https://github.com/Muchi211/Sift-other/releases/latest") && !SiftUpdate.IsCheckPage("file:///example.txt"));

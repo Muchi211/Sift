@@ -13,6 +13,8 @@
     <SelfContained>true</SelfContained>
     <PublishTrimmed>true</PublishTrimmed>
     <TrimMode>partial</TrimMode>
+    <EventSourceSupport>false</EventSourceSupport>
+    <UseSizeOptimizedLinq>true</UseSizeOptimizedLinq>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <StackTraceSupport>true</StackTraceSupport>
     <Nullable>enable</Nullable>
@@ -20,7 +22,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Sift.ico</ApplicationIcon>
     <AssemblyName>Sift</AssemblyName>
-    <Version>0.7.0</Version>
+    <Version>0.8.0</Version>
     <Description>Independent Windows adaptation of Search by Office Commun</Description>
     <Product>Sift Browser</Product>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>

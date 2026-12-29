@@ -1,7 +1,46 @@
 namespace Sift;
 
+// Record CLR startup methods locally through the first layout. On a subsequent
+// launch the runtime can compile those methods in parallel with WinUI startup.
+internal static class LaunchCache
+{
+    static bool recording;
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Prepare()
+    {
+        if (Environment.ProcessorCount < 2) return;
+        try
+        {
+            var args = Environment.GetCommandLineArgs();
+            bool test = args is [_, "--self-test"] && Environment.GetEnvironmentVariable("SIFT_TEST_STARTUP") == "cache";
+            if (args.Length != 1 && !test) return;
+            string folder = test ? Path.Combine(AppContext.BaseDirectory, "Sift-Diagnostics")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SiftBrowser");
+            if (!test && Mutex.TryOpenExisting(App.InstanceName, out var active))
+            {
+                active.Dispose();
+                return;
+            }
+            Directory.CreateDirectory(folder);
+            System.Runtime.ProfileOptimization.SetProfileRoot(folder);
+            System.Runtime.ProfileOptimization.StartProfile("startup.jit");
+            recording = true;
+        }
+        catch { } // Startup must also work with a missing or read-only cache.
+    }
+    internal static void Finish()
+    {
+        if (!recording) return;
+        recording = false;
+        try { System.Runtime.ProfileOptimization.StartProfile(null!); }
+        catch { }
+    }
+}
+
+
 public partial class App : Application
 {
+    internal const string InstanceName = @"Local\SiftBrowser.InitialProfile.v1";
     Window? window;
     Mutex? instance;
     WindowsHandoff? handoff;
@@ -48,7 +87,7 @@ public partial class App : Application
             {
                 var request = WindowsLaunch.Parse(Environment.GetCommandLineArgs()[1..]);
                 if (request == null) { Exit(); return; }
-                instance = new Mutex(true, @"Local\SiftBrowser.InitialProfile.v1", out bool first);
+                instance = new Mutex(true, InstanceName, out bool first);
                 if (!first)
                 {
                     if (!WindowsHandoff.Send(WindowsHandoff.Name, request))
@@ -171,7 +210,11 @@ public partial class App : Application
             return existing;
         }
         Directory.CreateDirectory(Profiles.DirectoryFor(id));
-        var browser = new BrowserWindow(id, runFirstCheck);
+        // SessionStore has no UI dependencies. Deserialize and validate saved
+        // tabs while WinUI constructs the window on the foreground thread.
+        var store = Profiles.StoreFor(id);
+        var load = Task.Run(store.Load);
+        var browser = new BrowserWindow(id, runFirstCheck, store, load);
         windows.Add(id, browser);
         browser.Closed += (_, _) =>
         {

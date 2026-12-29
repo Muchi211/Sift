@@ -5,6 +5,13 @@ namespace Sift;
 
 internal sealed partial class BrowserWindow
 {
+    static IEnumerable<Button> Buttons(DependencyObject parent)
+    {
+        if (parent is Button b) { yield return b; yield break; }
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            foreach (var child in Buttons(VisualTreeHelper.GetChild(parent, i))) yield return child;
+    }
+
     async Task MenuTests(Action<string, bool> check)
     {
         async Task Layout()
@@ -38,12 +45,6 @@ internal sealed partial class BrowserWindow
             return true;
         }
         Button? Item(string name) => menuButtons.FirstOrDefault(b => AutomationProperties.GetName(b).StartsWith(name, StringComparison.Ordinal));
-        IEnumerable<Button> Buttons(DependencyObject parent)
-        {
-            if (parent is Button b) { yield return b; yield break; }
-            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-                foreach (var child in Buttons(VisualTreeHelper.GetChild(parent, i))) yield return child;
-        }
         Button? ControlNamed(string name) => Buttons(sheet).FirstOrDefault(b => AutomationProperties.GetName(b).Trim().StartsWith(name, StringComparison.Ordinal));
         bool AcceptsInput(Button button)
         {
@@ -64,6 +65,10 @@ internal sealed partial class BrowserWindow
         check("Quiet menu exposes all three color choices", await Click(more) && await Click(Item("Appearance")) &&
             Item("Dark") != null && Item("Light") != null && Item("System") != null);
         CloseMenu();
+        var keyHint = Buttons(pages[Current.Id].Body).FirstOrDefault(b =>
+            AutomationProperties.GetName(b).StartsWith("Search tabs and tools"));
+        check("The Ctrl+K key opens tab search from the quiet field", await Click(keyHint) && overlay == "Tabs");
+        Dismiss(false);
         quietField.Text = "privacy settings";
         await Layout();
         var matching = Buttons(pages[Current.Id].Body).FirstOrDefault(b =>

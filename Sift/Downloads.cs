@@ -22,10 +22,16 @@ internal sealed partial class BrowserWindow
             foreach (var d in downloads)
                 if (d.Private == priv && !d.Finished) active++;
         }
+        bool confirmed = DownloadConfirmed;
         if (downloadButton.Content is FontIcon icon)
-            icon.Foreground = active > 0 ? Accent : Muted;
-        downloadButton.Visible(root.ActualWidth >= 635 && (!Quiet || active > 0));
-        Name(downloadButton, active == 0 ? "Downloads  Ctrl+J" : $"Downloads  ·  {active} active  ·  Ctrl+J");
+        {
+            var glyph = confirmed ? "\uE73E" : "\uE896";
+            if (icon.Glyph != glyph) icon.Glyph = glyph;
+            icon.Foreground = confirmed ? Good : active > 0 ? Accent : Muted;
+        }
+        downloadButton.Visible(root.ActualWidth >= 635 && (!Quiet || active > 0 || confirmed));
+        Name(downloadButton, confirmed ? "Download complete  ·  Ctrl+J" :
+            active == 0 ? "Downloads  Ctrl+J" : $"Downloads  ·  {active} active  ·  Ctrl+J");
     }
     async void StartDownload(PageState page, CoreWebView2DownloadStartingEventArgs e)
     {
@@ -70,16 +76,25 @@ internal sealed partial class BrowserWindow
         page.Downloads++;
         void ReadBytes()
         {
-            item.Received = op.BytesReceived;
-            item.Total = op.TotalBytesToReceive;
+            item.ReportProgress(op.BytesReceived, op.TotalBytesToReceive, Environment.TickCount64);
             if (!string.IsNullOrWhiteSpace(op.ResultFilePath))
                 item.Path = op.ResultFilePath;
         }
+        long nextDisplay = 0;
         void Bytes(CoreWebView2DownloadOperation sender, object args)
         {
             if (quitting || !transfers.ContainsKey(item))
                 return;
-            try { ReadBytes(); progressRows.GetValueOrDefault(item)?.Invoke(); }
+            try
+            {
+                ReadBytes();
+                long now = Environment.TickCount64;
+                if (now >= nextDisplay && progressRows.TryGetValue(item, out var refresh))
+                {
+                    nextDisplay = now + 120;
+                    refresh();
+                }
+            }
             catch { /* A closing WebView can disconnect the operation. */ }
         }
         void StateChanged(CoreWebView2DownloadOperation sender, object args)
@@ -108,7 +123,10 @@ internal sealed partial class BrowserWindow
             {
                 FinishTracking(item);
                 if (item.Private == Current.Private)
+                {
+                    if (item.State == TransferState.Complete) ConfirmDownload();
                     Notify(item.State == TransferState.Complete ? "Download complete  ·  Ctrl+J" : "Download " + item.Label.ToLowerInvariant());
+                }
                 TrimDownloads(item.Private);
             }
             DownloadsChanged();
@@ -266,6 +284,8 @@ internal sealed partial class BrowserWindow
                 title.Add(name);
                 if (item.Host.Length != 0) title.Add(Text(item.Host, 11.5, Muted));
                 var desc = Text(item.Description, 12, item.State == TransferState.Interrupted ? Warning : Muted);
+                desc.TextWrapping = TextWrapping.Wrap;
+                desc.TextTrimming = TextTrimming.None;
                 title.Add(desc);
                 if (!item.Finished)
                 {

@@ -74,7 +74,59 @@ public static partial class Navigation
 public static class Shield
 {
     // The built-in network rules in Office Commun's Shield.swift.
+    static RuleIndex? supplement;
     static readonly HashSet<string> Domains = Load();
+
+    // The pinned list is ASCII and lower case. Keep its verified bytes and
+    // index them directly, without creating almost 200,000 managed strings.
+    // Each slot holds a 24-bit offset and an 8-bit length. Zero means empty.
+    sealed class RuleIndex
+    {
+        const int Mask = (1 << 19) - 1;
+        readonly uint[] slots = new uint[Mask + 1];
+        readonly byte[] data;
+        public int Count { get; }
+        static int Bucket(ReadOnlySpan<byte> key)
+        {
+            HashCode hash = new();
+            hash.AddBytes(key);
+            return hash.ToHashCode() & Mask;
+        }
+        public RuleIndex(byte[] bytes)
+        {
+            if (bytes.Length > 0xFFFFFF) throw new InvalidDataException("Domain list is too large.");
+            data = bytes;
+            ReadOnlySpan<byte> source = bytes;
+            foreach (var range in source.Split((byte)'\n'))
+            {
+                var key = source[range].TrimEnd((byte)'\r');
+                if (key.Length is < 3 or > 253 || key[0] == '#' || !key.Contains((byte)'.')) continue;
+                if (Count >= slots.Length / 2) throw new InvalidDataException("Too many domains.");
+                int i = Bucket(key);
+                while (slots[i] != 0) i = (i + 1) & Mask;
+                slots[i] = ((uint)key.Length << 24) | (uint)range.Start.Value;
+                Count++;
+            }
+        }
+        public bool Contains(ReadOnlySpan<char> host)
+        {
+            if (host.Length is < 3 or > 253) return false;
+            Span<byte> key = stackalloc byte[host.Length];
+            for (int j = 0; j < host.Length; j++)
+            {
+                char c = host[j];
+                if (c > 127) return false;
+                key[j] = (byte)(c is >= 'A' and <= 'Z' ? c + 32 : c);
+            }
+            for (int i = Bucket(key); slots[i] != 0; i = (i + 1) & Mask)
+            {
+                uint entry = slots[i];
+                if (entry >> 24 == key.Length && data.AsSpan((int)(entry & 0xFFFFFF), key.Length).SequenceEqual(key))
+                    return true;
+            }
+            return false;
+        }
+    }
     static HashSet<string> Load()
     {
         using var stream = typeof(Shield).Assembly.GetManifestResourceStream("Sift.Core.Blocklist.txt")!;
@@ -109,20 +161,15 @@ public static class Shield
                 if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) ==
                     "B208BCF7739705CBEA9FFE0C90907588025B79FD84D62CA34CFB6011D924D930")
                 {
-                    // Reserve room for the verified list once instead of
-                    // repeatedly expanding and rehashing it during startup.
-                    entries.EnsureCapacity(210_000);
-                    using var list = new StringReader(System.Text.Encoding.UTF8.GetString(bytes));
-                    while (list.ReadLine() is { } domain)
-                        if (domain.Length is > 2 and < 254 && domain[0] != '#' && domain.Contains('.'))
-                            entries.Add(domain.Trim());
+                    supplement = new RuleIndex(bytes);
+                    entries.RemoveWhere(host => supplement.Contains(host));
                 }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* Keep the embedded base set. */ }
         return entries;
     }
-    public static int Size => Domains.Count;
+    public static int Size => Domains.Count + (supplement?.Count ?? 0);
     public static bool YouTubeHost(string host)
     {
         string h = host.TrimEnd('.');
@@ -153,7 +200,7 @@ public static class Shield
         var lookup = Domains.GetAlternateLookup<ReadOnlySpan<char>>();
         while (!suffix.IsEmpty)
         {
-            if (lookup.Contains(suffix))
+            if (lookup.Contains(suffix) || supplement?.Contains(suffix) == true)
             {
                 int start = top.Length - suffix.Length;
                 bool sameSite = start >= 0 && (start == 0 || top[start - 1] == '.') &&

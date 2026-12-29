@@ -5,8 +5,27 @@ internal sealed partial class BrowserWindow
     async Task WorkbenchTests(Action<string, bool> verify)
     {
         var start = Current;
+        var preference = MotionPreference;
+        verify("Tab spring settles in 140ms", SpringAt(0, .14, .86) == 0 &&
+            SpringAt(.05, .14, .86) > .5 && Math.Abs(SpringAt(.14, .14, .86) - 1) < .02);
+        ChangeMotion("Quick");
+        Save();
+        verify("Quick motion persists per profile", LightMotion && store.Load().QuickMotion && !state.ReduceMotion);
+        ChangeMotion("Off");
+        ShowSettings();
+        Dismiss(false);
+        verify("Off skips panel effects including on dismiss", !MotionEnabled && overlay == null);
+        ChangeMotion(preference);
+        Save();
+        verify("Markdown copy escapes brackets and protects URL parentheses",
+            PageReference("Study [1]", "https://example.org/notes(a)", true) == @"[Study \[1\]](<https://example.org/notes(a)>)");
+        ConfirmDownload();
+        verify("Completion feedback is visible in this session", DownloadConfirmed);
         NewTab("", true);
         var privateStart = Current;
+        verify("Regular download confirmation stays out of private tabs", !DownloadConfirmed);
+        completeTimer.Stop();
+        RefreshDownloadButton();
         NewTab();
         verify("New tabs opened from private mode stay private", Current.Private && Current != privateStart);
         CloseTab(Current);

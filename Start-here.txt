@@ -1,29 +1,33 @@
 Sift for Windows
-Public preview 0.7.0  |  x64  |  29 December 2026
+Public preview 0.8.0  |  x64  |  29 December 2026
 
 Start
 
 You do not need an account to use or update Sift. Review the Microsoft Windows App SDK component terms in Notices/WinAppSDK-License.txt. The first launch asks you to agree to those terms locally. If you do not agree, do not use or distribute the bundled Microsoft components.
 
-If Sift is already installed, close all Sift windows and run the new MSI. This build upgrades the earlier per-user version and uses your existing profiles. When setup finishes, press the Windows key, type Sift and press Enter. Running the MSI again opens the installer, so use Start to open the browser.
+If Sift is already installed, open the menu and choose Check for updates. For a manual upgrade, close all Sift windows and run the new MSI. This build upgrades the earlier per-user version and uses your existing profiles. When setup finishes, press the Windows key, type Sift and press Enter. Running the MSI again opens the installer, so use Start to open the browser.
 
 For the portable build, extract the entire ZIP or 7z archive to a folder and open Sift.exe. Keep the neighboring files together. For the setup build, open the included MSI to install for the current Windows user. The smaller 7z has the same files as the portable ZIP. You only need one build. The Windows executables are unsigned. If Windows blocks the preview, keep your security settings in place.
 
 The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or use your Windows account to sign you into websites.
 
-What changed in 0.7.0
+What changed in 0.8.0
 
-A new tab starts with one field for a website, search or command. Enter “privacy settings” or “open NoMusic” for a local action. Choose the web result below the command if you want to search for those words.
+Use the magnifier beside the search field to choose a search engine. Click the pencil on a new tab to customize its background and shortcuts or choose Search only. Ctrl+K searches tabs and tools. Ctrl+S hides or restores the sidebar.
 
-Press Ctrl+S to hide or restore the tab column, or Ctrl+K to find a tab or tool. Pin a tab from its right-click menu. Close the selected tab with ×, or hover over another tab to reveal its close button.
+Press Ctrl+, and open General > Animations. Smooth uses short springs, Quick uses simpler transitions, and Off skips them. Windows animation settings take priority. Battery saver changes Smooth to Quick.
 
-Press Ctrl+, for Settings. Search across all categories or choose General > Show full toolbar to restore the earlier toolbar and start layout. Existing profiles, extensions, bookmarks and website data remain in place.
+Right-click a tab and choose Move tab to change its position or space. Ctrl+H includes recently closed regular sites in this window, even when saved history is off. Private tabs and files are excluded. Select a site to restore it or click its × to forget it.
+
+Click the copy button beside an address or press Ctrl+Shift+L. Right-click for the page title and address or a Markdown link. Ctrl+J shows active download speeds.
+
+A blank start page skips loading WebView2 and unpacking the full ad filter. Sift prepares the filter when the first protected website opens. The full .NET and WinUI runtimes stay included.
 
 Compact layout
 
 The toolbar and tab rows start in compact mode. Choose Settings > Tabs > Compact controls to change the spacing. You can also reach split view, spaces, tab duplication and reading mode from Ctrl+K.
 
-Press Ctrl+K to find an open tab or tool. The tab highlight moves while labels and close targets stay still. Menus, panels and the start page open with short transitions. Settings > Tabs > Reduce animations turns those effects off. The Windows animation preference is also respected.
+Press Ctrl+K to find an open tab or tool. The tab highlight moves while labels and close targets stay still. Menus, panels and the start page open with short transitions. Settings > General > Animations > Off disables the effects. The Windows animation preference is also respected.
 
 Tab switching and search reuse more of the interface. The PDF viewer draws visible pages first during scrolling. YouTube monitoring and paused NoMusic playback do less background work.
 
@@ -79,7 +83,7 @@ The first upgrade from 0.1.0 requires the MSI once. In 0.2.0 or 0.2.1, select Ch
 
 Search and browser tools
 
-New tabs open with one search field. Use Settings > General for search and Settings > Browsing for text view. Google is the default for new profiles. Existing profiles switch to Google once. Dark mode remains available in Settings along with Reduce animations. Use Ctrl+S to fold or expand the sidebar and Ctrl+L to see the full address.
+New tabs open with one search field. Use Settings > General for search and Settings > Browsing for text view. Google is the default for new profiles. Existing profiles switch to Google once. Dark mode remains available in Settings along with the animation setting. Use Ctrl+S to fold or expand the sidebar and Ctrl+L to see the full address.
 
 Open the three-dot menu for profiles, bookmarks, history, downloads, extensions and updates.
 

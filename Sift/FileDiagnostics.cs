@@ -309,8 +309,10 @@ internal sealed partial class BrowserWindow
             direct.Remove(ongoing);
         }
         check("Only active downloads get live progress", overlay == "Downloads" && progressRows.ContainsKey(ongoing) && !progressRows.ContainsKey(other));
-        ongoing.Received += 200000;
+        ongoing.ReportProgress(ongoing.Received, ongoing.Total, 1000);
+        ongoing.ReportProgress(ongoing.Received + 200000, ongoing.Total, 1500);
         progressRows[ongoing]();
+        check("Active downloads show speed beside progress", ongoing.Description.Contains("/s") && ongoing.BytesPerSecond == 400000);
         await Capture("downloads");
         ClearFinished(false);
         check("Clear finished preserves active, private and saved files", downloads.Contains(ongoing) && downloads.Contains(other) && !downloads.Contains(item) && File.Exists(pdf));

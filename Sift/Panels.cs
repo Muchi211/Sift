@@ -40,17 +40,53 @@ internal sealed partial class BrowserWindow
         panel.Add(search, 0, 1);
         bool history = type == "History";
         int take = 50;
+        bool allClosed = false;
         void List()
         {
             content.Children.Clear();
             bool Match(string s) => s.Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase);
             var collection = history ? state.History : state.Bookmarks;
+            // The undo list is intentionally in memory only. Never disclose
+            // regular-session titles on the private start page.
+            bool showingClosed = false;
+            if (history && !Current.Private && closed.Count != 0)
+            {
+                var recent = closed.Select(e => e.Tab).Where(t => CanBookmarkTab(t) &&
+                    (Match(t.Label) || Match(t.Url))).ToArray();
+                if (recent.Length > 0)
+                {
+                    showingClosed = true;
+                    var heading = GridOf([Star(), Auto]);
+                    heading.Add(Text("Recently closed", 14, Ink, true));
+                    heading.Add(Text("This window", 11.5, Muted), 1);
+                    content.Children.Add(heading);
+                    foreach (var tab in recent.Take(allClosed ? recent.Length : 3))
+                    {
+                        var row = GridOf([Star(), Auto]);
+                        var details = Stack(2);
+                        details.Children.Add(Text(tab.Label, 13, Ink, true));
+                        details.Children.Add(Text(Navigation.Authority(tab.Url), 11.5, Muted));
+                        var open = row.Add(Clickable(details, "Restore " + tab.Label, () => RestoreTab(tab), 44));
+                        open.HorizontalContentAlignment = H.Stretch;
+                        row.Add(Tool("\uE711", "Forget " + tab.Label, () =>
+                        {
+                            closed.RemoveAll(t => t.Tab == tab);
+                            List();
+                        }, 28, 11), 1);
+                        content.Children.Add(row);
+                    }
+                    if (recent.Length > 3)
+                        content.Children.Add(RowLink(allClosed ? "\uE70E" : "\uE70D", allClosed ? "Show fewer" :
+                            $"Show all {recent.Length} closed tabs", "", () => { allClosed = !allClosed; List(); }));
+                    content.Children.Add(Rule());
+                }
+            }
             if (!history)
                 content.Children.Add(RowLink("\uE710", "Add a bookmark", "", () => BookmarkEditor(null)));
             else if (!state.Remember)
                 content.Children.Add(RowLink("\uE713", "History is off", "Settings", () => ShowSettings(PreferencesPage.Browsing)));
             var links = collection.Where(l => Match(l.Title) || Match(l.Url)).ToList();
-            if (links.Count == 0)
+            if (links.Count == 0 && !showingClosed)
                 content.Children.Add(Prose(search.Text != "" ? "No matches" : history ?
                 state.Remember ? "Pages from regular tabs will appear here." : "History is off in this profile. Private tabs are never added." : "Press Ctrl+D on a page to bookmark it."));
             foreach (var l in links.Take(take))
@@ -82,7 +118,7 @@ internal sealed partial class BrowserWindow
             }
             if (links.Count > take)
                 content.Children.Add(LabelButton("Show more", () => { take += 50; List(); }));
-            if (history && collection.Count > 0)
+            if (history && (collection.Count > 0 || showingClosed))
             {
                 content.Children.Add(Rule());
                 var clear = LabelButton("Clear history…", () => { });
@@ -235,6 +271,8 @@ internal sealed partial class BrowserWindow
         }
         Group(PreferencesPage.General, "Appearance");
         Add(AppearanceOptions(), "Color theme Light Dark System Windows");
+        Pick("Animations", ["Smooth", "Quick", "Off"], MotionPreference, ChangeMotion,
+            "Windows animation settings take priority. Battery saver uses Quick.");
         Switch("Show full toolbar", !Quiet, v => SetQuiet(!v));
         Link("\uE771", "Customize start page", EffectiveStartColor, ShowStartOptions);
         Group(PreferencesPage.General, "Browser");
@@ -248,7 +286,6 @@ internal sealed partial class BrowserWindow
         Group(PreferencesPage.Tabs, "Tab layout");
         Pick("Tab position", [LeftLayout, CompactLayout, TopLayout], ChosenLayout, ChooseLayout);
         Switch("Compact controls", state.CompactControls, SetCompactControls);
-        Switch("Reduce animations", state.ReduceMotion, v => state.ReduceMotion = v);
         Link("\uE80F", "Start page and shortcuts", state.SimpleStart ? "Search only" : "Essentials", ShowStartOptions);
         Group(PreferencesPage.Tabs, "Startup and memory");
         if (!state.PrivateByDefault)

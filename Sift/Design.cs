@@ -104,14 +104,15 @@ internal sealed partial class BrowserWindow
         if (!Quiet) return;
         // Port of Palette.NS (Search, Design.swift). Keep the foreground
         // of small command labels a little darker for Windows text sizes.
-        Ground.Color = SideFill.Color = Rgb(Night ? 0x1c1c1cu : 0xffffffu);
-        Ink.Color = Rgb(Night ? 0xedededu : 0x171717u);
-        Muted.Color = Rgb(Night ? 0xaeaeaeu : 0x686868u);
+        Ground.Color = Rgb(Night ? 0x202126u : 0xffffffu);
+        SideFill.Color = Rgb(Night ? 0x191a1fu : 0xf5f6f9u);
+        Ink.Color = Rgb(Night ? 0xf2f2f5u : 0x202128u);
+        Muted.Color = Rgb(Night ? 0xb6b8c4u : 0x626577u);
         Faint.Color = Rgb(Night ? 0x989898u : 0x777777u);
-        Line.Color = ShellEdge.Color = Rgb(Night ? 0x333333u : 0xe8e8e8u);
-        ActiveTab.Color = SelectedFill.Color = Rgb(Night ? 0x2d2d2du : 0xefefefu);
+        Line.Color = ShellEdge.Color = Rgb(Night ? 0x34363eu : 0xe4e6edu);
+        ActiveTab.Color = SelectedFill.Color = Rgb(Night ? 0x343640u : 0xffffffu);
         FocusLine.Color = Rgb(Night ? 0x595959u : 0xbababaU);
-        Tile.Color = Wash.Color = Rgb(Night ? 0x262626u : 0xf6f6f6u);
+        Tile.Color = Wash.Color = Rgb(Night ? 0x2c2d34u : 0xebeef4u);
         MonogramFill.Color = Rgb(Night ? 0x363636u : 0xf0f0f0u);
     }
     TextBlock Text(string value, double size = 13, Brush? ink = null, bool semibold = false) => new()
@@ -130,6 +131,7 @@ internal sealed partial class BrowserWindow
         t.TextTrimming = TextTrimming.None;
         return t;
     }
+    readonly FontFamily symbolFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     FontIcon Icon(string glyph, double size = 15, Brush? ink = null) => new()
     {
         Glyph = glyph,
@@ -137,7 +139,7 @@ internal sealed partial class BrowserWindow
         Foreground = ink ?? Ink,
         VerticalAlignment = V.Center,
         HorizontalAlignment = H.Center,
-        FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets")
+        FontFamily = symbolFont
     };
     void Name(FrameworkElement element, string label, bool tooltip = true)
     {

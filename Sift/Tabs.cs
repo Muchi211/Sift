@@ -9,6 +9,11 @@ internal sealed partial class BrowserWindow
     // Share the paint of the tab surfaces in this window only. Button
     // resource dictionaries must still own separate brush instances.
     readonly SolidColorBrush clearRow = Brush(0, 0);
+    // A fine rim catches the edge of the selected row. Its small colour
+    // indicator belongs to the same Space as the button above the tabs.
+    readonly SolidColorBrush tabRim = new(), spaceInk = new();
+    TextBlock? spaceTabCount;
+    int shownTabCount = -1;
     // Search's sideRow / sideTitle, ported from Prefs.swift at 92ae8df.
     // Copyright (c) 2026 Office Commun, MIT. See LICENSE-Search.txt.
     double TabHeight => Quiet ? (state.CompactControls ? 28 : 36) : (state.CompactControls ? 30 : 35);
@@ -71,10 +76,20 @@ internal sealed partial class BrowserWindow
         side.Visible(!top && !full && !HiddenColumn);
         strip.Visible(top && !full);
         head.Visible(!full);
+        if (HiddenColumn && tabStyle == null) return;
         side.Width = Folded ? 74 : state.SideWidth;
         var style = new TabStyle(Here, Here.Name, Here.Tint, state.Spaces.Count, top, Folded, side.Width, Quiet);
+        if (Quiet)
+        {
+            var rim = Night ? Rgb(0xffffff, 24) : Rgb(0, 14);
+            if (!tabRim.Color.Equals(rim)) tabRim.Color = rim;
+            var tint = Rgb(Tints[Here.Tint]);
+            if (!spaceInk.Color.Equals(tint)) spaceInk.Color = tint;
+        }
         if (style == tabStyle)
         {
+            int existing = cells.Count;
+            RefreshSpaceCount();
             if (cells.Count > Here.Tabs.Count)
             {
                 scrolledTo = Guid.Empty;
@@ -101,6 +116,8 @@ internal sealed partial class BrowserWindow
                     var item = TabRow(Here.Tabs[i], !top && Folded, top);
                     if (top) tabRow.Children.Add(item);
                     else tabColumn.Children.Insert(tabColumn.Children.Count - 1, item);
+                    if (existing > 0 && Here.Tabs.Count == existing + 1 && !full && (top || !HiddenColumn))
+                        TabArrived(item);
                 }
                 ScrollToCurrent();
                 return;
@@ -118,6 +135,8 @@ internal sealed partial class BrowserWindow
         lastActive = null;
         scrolledTo = Guid.Empty;
         spaceButton.Child = null;
+        spaceTabCount = null;
+        shownTabCount = -1;
         if (strip.Child is Grid previous)
             previous.Children.Clear();
         if (top)
@@ -138,7 +157,7 @@ internal sealed partial class BrowserWindow
         }
         else
         {
-            if (state.Spaces.Count > 1 && !Folded)
+            if ((Quiet || state.Spaces.Count > 1) && !Folded)
                 spaceButton.Child = SpaceSwitch(false);
             if (Quiet && Here.Tabs.Any(t => t.Pinned))
                 AddSearchPins();
@@ -205,10 +224,14 @@ internal sealed partial class BrowserWindow
     }
     Button QuietNewTab()
     {
-        var content = GridOf(Folded ? [Star()] : [Px(15), Star()]);
+        var content = GridOf(Folded ? [Star()] : [Px(15), Star(), Auto]);
         content.Add(Icon("\uE710", 11, Muted));
         if (!Folded)
+        {
             content.Add(Text("New tab", TabTitleSize, Muted), 1).Margin = new(8, 0, 0, 0);
+            if (side.Width >= 194)
+                content.Add(Text("Ctrl+T", 11, Faint), 2).Margin = new(4, 0, 10, 0);
+        }
         var add = Clickable(content, "New tab  Ctrl+T", () => NewTab(), TabHeight);
         add.Padding = new(Folded ? 0 : 10, 0, 0, 0);
         add.HorizontalContentAlignment = H.Stretch;
@@ -228,7 +251,7 @@ internal sealed partial class BrowserWindow
         var tools = folded ? GridOf([Star(), Star()], [Auto, Auto]) :
             Quiet ? GridOf([Auto, Auto, Auto, Auto]) : GridOf([Star(3), Star(), Star(), Star()]);
         tools.BorderBrush = Line;
-        tools.BorderThickness = new(0, Quiet ? 0 : 1, 0, 0);
+        tools.BorderThickness = new(0, 1, 0, 0);
         if (Quiet) tools.ColumnSpacing = 2;
         tools.Margin = new(0, 5, 0, 0);
         tools.Padding = new(0, 5, 0, 0);
@@ -259,6 +282,14 @@ internal sealed partial class BrowserWindow
             tools.Add(button, folded ? i % 2 : i, folded ? i / 2 : 0);
         }
         return tools;
+    }
+
+    void RefreshSpaceCount()
+    {
+        if (spaceTabCount == null || shownTabCount == Here.Tabs.Count) return;
+        shownTabCount = Here.Tabs.Count;
+        spaceTabCount.Text = shownTabCount.ToString();
+        Name(spaceTabCount, shownTabCount == 1 ? "1 open tab" : shownTabCount + " open tabs", false);
     }
     bool scrollQueued;
     void ScrollToCurrent()
@@ -372,6 +403,28 @@ internal sealed partial class BrowserWindow
     }
     FrameworkElement SpaceSwitch(bool small)
     {
+        // Search Side.swift's SpaceHeading with a Windows menu target and
+        // a live count. Preserve the same button when a tab opens or closes.
+        if (Quiet && !small)
+        {
+            var header = GridOf([Auto, Star(), Auto, Auto]);
+            header.Add(new Border
+            {
+                Width = 20, Height = 20, CornerRadius = new(6),
+                Background = Brush(Tints[Here.Tint], 34), VerticalAlignment = V.Center,
+                Child = Icon("\uE8F1", 12, spaceInk)
+            });
+            header.Add(Text(Here.Name, 12.5, Ink, true), 1).Margin = new(7, 0, 5, 0);
+            spaceTabCount = header.Add(Text("", 11, Muted, true), 2);
+            RefreshSpaceCount();
+            header.Add(Icon("\uE70D", 9, Muted), 3).Margin = new(7, 0, 0, 0);
+            Button picker = null!;
+            picker = Clickable(header, "Spaces · " + Here.Name, () => SpaceMenu(picker), 32);
+            picker.HorizontalContentAlignment = H.Stretch;
+            picker.Padding = new(7, 0, 9, 0);
+            picker.Margin = new(0, 0, 0, 5);
+            return picker;
+        }
         var content = GridOf([Auto, Star(), Auto]);
         if (state.Spaces.Count > 1)
             content.Add(new Ellipse { Width = 8, Height = 8, Fill = Brush(Tints[Here.Tint]), VerticalAlignment = V.Center, Margin = new(3, 0, 3, 0) });
@@ -444,16 +497,15 @@ internal sealed partial class BrowserWindow
     void UpdateTabContents(Cell cell, BrowserTab t, PageState? p)
     {
         bool small = cell.Small;
-        bool plain = Quiet && !small && t.IsBlank && !t.Private;
         double markSize = Quiet ? (state.CompactControls ? 15 : 17) : 21;
-        var body = GridOf(small ? [Star()] : [Px(plain ? 0 : markSize), Star(), Auto]);
-        if (!plain) body.Add(Mark(t, small));
+        var body = GridOf(small ? [Star()] : [Px(markSize), Star(), Auto]);
+        body.Add(Mark(t, small));
         if (!small)
         {
             string title = t.IsBlank && !t.Private && t.Title.Length == 0
                 ? (Quiet ? "New Tab" : "Start page") : t.Label;
             var text = cell.Title = body.Add(Text(title, TabTitleSize, Muted), 1);
-            text.Margin = new(plain ? 0 : Quiet ? 8 : 5, 0, 3, 0);
+            text.Margin = new(Quiet ? 8 : 5, 0, 3, 0);
             if (t.Muted || p?.Playing == true)
                 body.Add(Icon(t.Muted ? "\uE74F" : "\uE767", 12, Muted), 2);
             else if (Here.Panes.Contains(t.Id))
@@ -480,6 +532,18 @@ internal sealed partial class BrowserWindow
             marker.Background = SelectedFill;
             marker.CornerRadius = new(9);
             marker.Margin = new(-1);
+            marker.BorderBrush = tabRim;
+            marker.BorderThickness = new(1);
+            marker.Child = new Border
+            {
+                IsHitTestVisible = false,
+                Background = t.Private ? Accent : spaceInk,
+                CornerRadius = new(2),
+                HorizontalAlignment = top ? H.Center : H.Left,
+                VerticalAlignment = top ? V.Bottom : V.Center,
+                Width = top ? 18 : 2, Height = top ? 2 : 12,
+                Margin = top ? new(0, 0, 0, 1) : new(2, 0, 0, 0)
+            };
         }
         else
         {
@@ -505,11 +569,15 @@ internal sealed partial class BrowserWindow
         {
             b.Resources["ButtonBackgroundPointerOver"] = Clear;
             close.Resources["ButtonBackgroundPointerOver"] = Clear;
-            close.Content = new Border
+            var glyph = Icon("\uE711", 8, Muted);
+            var disc = new Border
             {
                 Width = 15, Height = 15, CornerRadius = new(8), Background = Line,
-                Child = Icon("\uE711", 8, Muted)
+                Child = glyph
             };
+            close.Content = disc;
+            close.PointerEntered += (_, _) => { disc.Background = FocusLine; glyph.Foreground = Ink; };
+            close.PointerExited += (_, _) => { disc.Background = Line; glyph.Foreground = Muted; };
             row.PointerEntered += (_, _) => { cell.Hovered = true; UpdateQuietRow(cell); };
             row.PointerExited += (_, _) => { cell.Hovered = false; UpdateQuietRow(cell); };
             row.GotFocus += (_, _) => UpdateQuietRow(cell);
@@ -561,18 +629,45 @@ internal sealed partial class BrowserWindow
             if (pages.TryGetValue(t.Id, out var p) && p.Core != null && !Here.Visible.Contains(t) && !p.Sleeping && !t.KeepAwake && !p.Playing && !t.Pinned)
                 menu.Option("Put to sleep", () => _ = Suspend(p));
         }
-        if (state.Spaces.Count > 1)
-        {
-            menu.Group("Move to Space", "\uE8F1", sub =>
-            {
-                foreach (var destination in state.Spaces.Where(s => s != Here))
-                    sub.Option(destination.Name, () => { state.Move(t, Here, destination); Rebuild(); });
-            });
-        }
+        AddMoveOptions(menu, t);
         menu.Divider();
         menu.Option("Close tab    Ctrl+W", () => CloseTab(t), "\uE711");
         AddTabActions(menu, t);
         OpenMenu(menu, b, "Tab options");
+    }
+    void AddMoveOptions(SiftMenu menu, BrowserTab tab)
+    {
+        var source = Here;
+        if (!source.Tabs.Contains(tab)) return;
+        var first = source.Tabs.First(t => t.Pinned == tab.Pinned);
+        var last = source.Tabs.Last(t => t.Pinned == tab.Pinned);
+        if (first == last && state.Spaces.Count == 1) return;
+        void Move(BrowserTab edge)
+        {
+            if (source != Here || !source.Tabs.Contains(tab) || !source.Tabs.Contains(edge) || tab.Pinned != edge.Pinned)
+                return;
+            // Reorder only the tab list, leaving the controller, form data,
+            // split panes, downloads and the active tab untouched.
+            source.Reorder(tab, edge);
+            RenderTabs();
+            Dirty();
+        }
+        menu.Group("Move tab", "\uE8F1", sub =>
+        {
+            if (first != last)
+            {
+                sub.Option(tab.Pinned ? "First pinned position" : "First position", () => Move(first), "\uE74A", first != tab);
+                sub.Option(tab.Pinned ? "Last pinned position" : "Last position", () => Move(last), "\uE74B", last != tab);
+                if (state.Spaces.Count > 1) sub.Divider();
+            }
+            foreach (var destination in state.Spaces.Where(s => s != source))
+                sub.Option("To " + destination.Name, () =>
+                {
+                    if (Here != source || !source.Tabs.Contains(tab) || !state.Spaces.Contains(destination)) return;
+                    state.Move(tab, source, destination);
+                    Rebuild();
+                }, "\uE8F1");
+        });
     }
     void DuplicateTab(BrowserTab tab)
     {
@@ -718,6 +813,7 @@ internal sealed partial class BrowserWindow
             group.Option("Full screen    F11", ToggleFull, "\uE740");
             group.Divider();
             group.Option("New regular tab    Ctrl+N", () => NewTab("", false), "\uE710");
+            AddMoveOptions(group, Current);
             group.Option("Bookmark regular tabs    Ctrl+Shift+D", BookmarkTabs, "\uE735", Here.Tabs.Any(CanBookmarkTab));
             group.Option("Close tab    Ctrl+W", () => CloseTab(Current), "\uE711");
             AddTabActions(group, Current);
@@ -764,7 +860,7 @@ internal sealed partial class BrowserWindow
         m.Option("Check for updates", OpenUpdates, "\uE895");
         return m;
     }
-    void CopyText(string text, string message = "Address copied")
+    bool CopyText(string text, string message = "Address copied")
     {
         try
         {
@@ -772,7 +868,8 @@ internal sealed partial class BrowserWindow
             d.SetText(text);
             Clipboard.SetContent(d);
             Notify(message);
+            return true;
         }
-        catch { Notify("Clipboard unavailable"); }
+        catch { Notify("Clipboard unavailable"); return false; }
     }
 }

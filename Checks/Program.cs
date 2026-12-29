@@ -81,7 +81,17 @@ try
     Check("Only validated web search links and preview text", sample.Items.Count == 2 && sample.Items[0].Link == "https://example.com/x?a=1&b=2" && sample.Items[1].Text.Contains("Preview"));
     foreach (var input in new[] { "file:///C:/windows", "javascript:alert(1)", "data:text/html,abc", "https://u:p@example.org", "ms-settings://x", "ftp://foo", "   ", "https://a\u202E.com", "bad:\\path", "https://" })
         Check("Refuse " + input, Navigation.Resolve(input) == null);
+    long loadBytes = GC.GetAllocatedBytesForCurrentThread();
     Check("Supplementary rules loaded with base rules", Shield.Size > 195000);
+    Console.WriteLine($"Filter initialization allocated {GC.GetAllocatedBytesForCurrentThread() - loadBytes:N0} bytes");
+    var sourceDomains = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Filters", "multi-onlydomains.txt"))
+        .Where(line => line.Length != 0 && line[0] != '#').ToArray();
+    Check("Every verified domain matches the compact index", sourceDomains.Length == 195924 &&
+        sourceDomains.All(domain => domain.All(c => c < 128 && !char.IsUpper(c)) &&
+            Shield.Blocks(domain, "test.invalid") && !Shield.Blocks(domain, domain)));
+    Check("Uppercase and prefixed hosts match only on DNS boundaries", sourceDomains.Where((_, i) => i % 131 == 0)
+        .All(domain => Shield.Blocks("CDN." + domain.ToUpperInvariant() + ".", "test.invalid") &&
+            !Shield.Blocks("cdn." + domain, "www." + domain)));
     Check("Ad server under YouTube", Shield.ShouldBlock(new Uri("https://www.youtube.com/pagead/interaction/"), "www.youtube.com", true));
     Check("Ad beacon on mobile", Shield.ShouldBlock(new Uri("https://m.youtube.com/api/stats/ads"), "m.youtube.com", true));
     Check("YouTube player preserved", !Shield.ShouldBlock(new Uri("https://www.youtube.com/youtubei/v1/player"), "www.youtube.com", true));
