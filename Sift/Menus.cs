@@ -35,7 +35,7 @@ internal sealed partial class BrowserWindow
     int menuVersion;
     FrameworkElement? menuAnchor;
     bool MenuOpen => menuAnchor != null;
-    bool ModalSheet => overlay is "Space" or "Profile editor" or "Edit link" or "Close warning" or "Review extension" or "Remove extension";
+    bool ModalSheet => overlay is "Space" or "Profile editor" or "Edit link" or "Close warning" or "Review extension" or "Remove extension" or "Page QR";
     static bool InTree(DependencyObject? source, UIElement parent)
     {
         while (source is UIElement current)

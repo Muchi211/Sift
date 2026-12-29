@@ -1,3 +1,5 @@
+using Microsoft.UI.Xaml.Automation.Peers;
+
 namespace Sift;
 
 internal sealed partial class BrowserWindow
@@ -68,14 +70,18 @@ internal sealed partial class BrowserWindow
 
         NewTab("", true);
         var tab = Current;
+        var savedStyle = readerStyle;
+        readerStyle = default;
         try
         {
             var page = pages[tab.Id];
             tab.Url = "https://sift-test.invalid/read";
             page.TextMode = true;
             page.Article = new Article(tab.Url, "Reading",
-                [new(string.Concat(Enumerable.Repeat("word ", 260))), new("Arabic نص"), new("Last WORD")]);
+                [new(string.Concat(Enumerable.Repeat("word ", 260))), new("Arabic نص"),
+                    new("العَرَبِيَّةُ،لُغَةٌ جَمِيلَةٌ"), new("Last WORD")]);
             ShowArticle(page);
+            verify("Reader counts Arabic words without splitting vowel marks", ReaderWords(page.Article.Items) == 267);
             verify("Reader has its own find and zoom controls", CanFind && CanZoom && !CanPrint);
             ChangeZoom(-1);
             verify("Reader zoom shrinks text independently", ZoomLabel == "90%" && page.WebZoom == 1);
@@ -96,11 +102,53 @@ internal sealed partial class BrowserWindow
             verify("Reader finds Arabic text", s.Count == 1 && s.Highlight?.Text == "Arabic نص");
             await Task.Delay(100);
             await Capture("find");
+            var reader = Reading(page)!;
+            var arabic = reader.Blocks[3];
+            var article = (Grid)page.Surface.Child;
+            var scroll = article.Children.OfType<ScrollViewer>().Single();
+            var column = (StackPanel)scroll.Content;
+            var preferences = Buttons(article).FirstOrDefault(b => AutomationProperties.GetName(b) == "Reading preferences");
+            async Task<bool> Invoke(Button? button)
+            {
+                if (button is not { IsLoaded: true, ActualWidth: > 0, IsEnabled: true } ||
+                    FrameworkElementAutomationPeer.CreatePeerForElement(button) is not ButtonAutomationPeer peer) return false;
+                peer.Invoke();
+                await Task.Delay(75);
+                root.UpdateLayout();
+                return true;
+            }
+            async Task<bool> Pick(string name)
+            {
+                if (!await Invoke(preferences) || !MenuOpen) return false;
+                return await Invoke(menuButtons.FirstOrDefault(b => AutomationProperties.GetName(b) == name)) && !MenuOpen;
+            }
+            verify("Reader keeps Arabic paragraphs right to left with additional leading",
+                arabic.FlowDirection == FlowDirection.RightToLeft && arabic.LineHeight > arabic.FontSize * 1.8);
+            var originalHeight = arabic.LineHeight;
+            var originalWidth = column.MaxWidth;
+            var originalFont = reader.Blocks[1].FontFamily.Source;
+            scroll.MaxHeight = 240;
+            root.UpdateLayout();
+            scroll.ChangeView(null, scroll.ScrollableHeight / 2, null, true);
+            await Task.Delay(65);
+            verify("Reader typeface menu works through the accessible button",
+                await Pick("Sans serif") && reader.Blocks[1].FontFamily.Source != originalFont);
+            verify("Column width and spacing reflow in place",
+                await Pick("Narrow column") && column.MaxWidth < originalWidth &&
+                await Pick("Relaxed spacing") && arabic.LineHeight > originalHeight);
+            verify("Reader preferences retain the scroll position, zoom and active Find result",
+                scroll.VerticalOffset > 0 && scroll.VerticalOffset < scroll.ScrollableHeight && ZoomLabel == "100%" &&
+                localFind == s && s.Highlight == reader.Blocks[2] && s.Highlight.TextHighlighters.Count == 1);
+            verify("Reader layout defaults restore without rebuilding the page",
+                await Pick("Restore defaults") && Reading(page) == reader && readerStyle == default &&
+                column.MaxWidth == originalWidth && arabic.LineHeight == originalHeight);
             Select(initial);
             verify("Switching tabs dismisses search and removes highlights", localFind == null && s.Highlight == null);
         }
         finally
         {
+            CloseMenu();
+            readerStyle = savedStyle;
             DismissFind();
             if (tab != initial) CloseTab(tab);
             Select(initial);

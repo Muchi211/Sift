@@ -238,6 +238,14 @@ internal sealed partial class BrowserWindow
                 AutomationProperties.GetName(b).StartsWith("Copy Markdown link")));
             await Capture("page-tools");
             CloseMenu();
+            ShowPageCode();
+            await Until(() => Buttons(sheet).Any(b => AutomationProperties.GetName(b) == "Save PNG" && b.IsEnabled), 4);
+            Verify("Page QR code renders offline with Save PNG enabled", overlay == "Page QR" &&
+                Buttons(sheet).Any(b => AutomationProperties.GetName(b) == "Save PNG" && b.IsEnabled));
+            await Capture("page-qr");
+            Dismiss(false);
+            Verify("QR code never accepts files or truncates large URLs",
+                MakePageCode("file:///C:/test") == null && MakePageCode("https://example.org/" + new string('a', 1100)) == null);
             var lazy = Here.Add("https://example.net/", false, false);
             Verify("Background page lazy", !pages.ContainsKey(lazy.Id));
             var secret = Here.Add("", true);
@@ -423,7 +431,7 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 8, 0));
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 9, 0));
             {
                 var originalTab = Current;
                 NoteRelease(InstalledVersion);

@@ -429,6 +429,12 @@ internal sealed partial class BrowserWindow
     }
     void Go(string target)
     {
+        if (target.AsSpan().TrimStart().StartsWith("="))
+        {
+            if (QuickMath.Evaluate(target) is string value) CopyText(value, "Result copied");
+            else Notify("Use numbers, +, −, ×, ÷, % and parentheses. Try = 240 × 15%.");
+            return;
+        }
         var url = Navigation.Resolve(target, state.Engine);
         if (url == null)
         {

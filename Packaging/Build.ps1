@@ -36,7 +36,7 @@ try {
     # Stage only distributable runtime files. Keep optional CLR dump and debugger
     # tools in the developer publish directory, never modify the SDK or source.
     & ./Packaging/Stage.ps1 -Published $publish -Runtime $runtime
-    foreach ($name in @('Sift.exe','Sift.dll','Sift.PdfText.exe','Sift.PdfText.dll','Sift.PdfText.deps.json','Sift.PdfText.runtimeconfig.json','UglyToad.PdfPig.dll','Notices\PdfPig.txt','SiftMark.png','Sift.pri','App.xbf','Start-here.txt','Notices\LICENSE-Search.txt','Notices\Sift.txt','Notices\NoMusic-ISC.txt','Notices\HaGeZi-GPL.txt','Notices\HaramBlur-AGPL.txt','AddOns\HaramBlur\dist\content.js','AddOns\HaramBlur\src\content.js','Filters\multi-onlydomains.txt.br','WebView2Loader.dll')) {
+    foreach ($name in @('Sift.exe','Sift.dll','Sift.PdfText.exe','Sift.PdfText.dll','Sift.PdfText.deps.json','Sift.PdfText.runtimeconfig.json','UglyToad.PdfPig.dll.br','UglyToad.PdfPig.Fonts.dll.br','QrCodeGenerator.dll','Notices\QrCodeGenerator.txt','Notices\Readability.txt','Notices\PdfPig.txt','SiftMark.png','Sift.pri','App.xbf','Start-here.txt','Notices\LICENSE-Search.txt','Notices\Sift.txt','Notices\NoMusic-ISC.txt','Notices\HaGeZi-GPL.txt','Notices\HaramBlur-AGPL.txt','AddOns\HaramBlur\dist\content.js','AddOns\HaramBlur\src\content.js','Filters\multi-onlydomains.txt.br','WebView2Loader.dll')) {
         if (-not (Test-Path -LiteralPath (Join-Path $runtime $name) -PathType Leaf)) {
             throw "Missing $name in the release."
         }

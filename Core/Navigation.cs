@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Net;
 using System.Text.RegularExpressions;
 
@@ -127,6 +130,93 @@ public static class Shield
             return false;
         }
     }
+    // SFD1 (Packaging/PackFilter.ps1) stores four Brotli streams. Read each
+    // in small blocks directly into the original list's single backing array.
+    sealed class FilterColumn : IDisposable
+    {
+        readonly byte[] buffer = new byte[16 * 1024];
+        ReadOnlyMemory<byte> source;
+        BrotliDecoder decoder;
+        int cursor, end;
+        bool done;
+        public FilterColumn(ref ReadOnlyMemory<byte> input)
+        {
+            if (!BinaryPrimitives.TryReadInt32LittleEndian(input.Span, out int length) ||
+                length <= 0 || length > input.Length - 4) throw new InvalidDataException();
+            source = input.Slice(4, length);
+            input = input[(4 + length)..];
+        }
+        bool Fill()
+        {
+            if (done) return false;
+            var status = decoder.Decompress(source.Span, buffer, out int consumed, out end);
+            source = source[consumed..];
+            cursor = 0;
+            done = status == OperationStatus.Done;
+            if (done ? !source.IsEmpty : status != OperationStatus.DestinationTooSmall || end == 0)
+                throw new InvalidDataException();
+            return end != 0;
+        }
+        public int Read() => cursor < end || Fill() ? buffer[cursor++] : -1;
+        public int CopyField(Span<byte> destination)
+        {
+            int length = 0;
+            for (int b = Read(); b != '\n'; b = Read())
+            {
+                if (b < 0 || length >= destination.Length || length >= 253) throw new InvalidDataException();
+                destination[length++] = (byte)b;
+            }
+            return length;
+        }
+        public void Dispose() => decoder.Dispose();
+    }
+
+    static bool UnpackFilter(ReadOnlyMemory<byte> input, Span<byte> bytes)
+    {
+        if (!input.Span.StartsWith("SFD1"u8))
+        {
+            // Releases before SFD1 used a single raw Brotli stream.
+            using var legacy = new BrotliDecoder();
+            return legacy.Decompress(input.Span, bytes, out int read, out int written) == OperationStatus.Done &&
+                read == input.Length && written == bytes.Length;
+        }
+        const int header = 137, rows = 195_924;
+        if (input.Length < 4 + header || bytes.Length < header) return false;
+        input.Span.Slice(4, header).CopyTo(bytes);
+        input = input[(4 + header)..];
+        using var prefixes = new FilterColumn(ref input);
+        using var stems = new FilterColumn(ref input);
+        using var ends = new FilterColumn(ref input);
+        using var starts = new FilterColumn(ref input);
+        if (!input.IsEmpty) return false;
+
+        int pos = header, previous = 0, previousLength = 0;
+        for (int i = 0; i < rows; i++)
+        {
+            int shared = prefixes.Read();
+            if ((uint)shared > (uint)previousLength) return false;
+            int sub = starts.CopyField(bytes[pos..]);
+            pos += sub;
+            if (sub != 0)
+            {
+                if (pos == bytes.Length) return false;
+                bytes[pos++] = (byte)'.';
+            }
+            if (bytes.Length - pos < shared) return false;
+            bytes.Slice(previous, shared).CopyTo(bytes[pos..]);
+            previous = pos;
+            pos += shared;
+            pos += stems.CopyField(bytes[pos..]);
+            previousLength = pos - previous;
+            if (pos == bytes.Length) return false;
+            bytes[pos++] = (byte)'.';
+            pos += ends.CopyField(bytes[pos..]);
+            if (pos == bytes.Length) return false;
+            bytes[pos++] = (byte)'\n';
+        }
+        return pos == bytes.Length && prefixes.Read() < 0 && stems.Read() < 0 && ends.Read() < 0 && starts.Read() < 0;
+    }
+
     static HashSet<string> Load()
     {
         using var stream = typeof(Shield).Assembly.GetManifestResourceStream("Sift.Core.Blocklist.txt")!;
@@ -149,8 +239,7 @@ public static class Shield
                     if (file.Length is < 1 or > expected) return entries;
                     var source = new byte[(int)file.Length];
                     file.ReadExactly(source);
-                    if (!System.IO.Compression.BrotliDecoder.TryDecompress(source, bytes, out int wrote) ||
-                        wrote != expected) return entries;
+                    if (!UnpackFilter(source, bytes)) return entries;
                 }
                 else
                 {
@@ -166,7 +255,7 @@ public static class Shield
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* Keep the embedded base set. */ }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { /* Keep the embedded base set. */ }
         return entries;
     }
     public static int Size => Domains.Count + (supplement?.Count ?? 0);

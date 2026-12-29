@@ -81,6 +81,20 @@ try
     Check("Only validated web search links and preview text", sample.Items.Count == 2 && sample.Items[0].Link == "https://example.com/x?a=1&b=2" && sample.Items[1].Text.Contains("Preview"));
     foreach (var input in new[] { "file:///C:/windows", "javascript:alert(1)", "data:text/html,abc", "https://u:p@example.org", "ms-settings://x", "ftp://foo", "   ", "https://a\u202E.com", "bad:\\path", "https://" })
         Check("Refuse " + input, Navigation.Resolve(input) == null);
+    const string trackedLink = "https://example.org/p?utm_source=news&part=a%2Bb&part=2&FBCLID=id#p?x";
+    Check("Clean copy preserves repeated keys, encoding and fragments",
+        LinkTools.CleanCopy(trackedLink) == "https://example.org/p?part=a%2Bb&part=2#p?x");
+    Check("Encoded ad tags are removed without changing the page",
+        LinkTools.CleanCopy("https://example.org/?%75tm_campaign=tag#one") == "https://example.org/#one");
+    Check("Leave signed links, unknown keys and fragments untouched",
+        new[] { "https://example.org/?token=secret&utm_source=t",
+            "https://example.org/?%73ig=abc&gclid=anid", "https://example.org/?ref=x&custom=1",
+            "https://example.org/#?utm_source=abc" }.All(x => LinkTools.CleanCopy(x) == x));
+    Check("Offline decimal, percent and unary calculator", QuickMath.Evaluate("=200*12.5%") == "25" &&
+        QuickMath.Evaluate("= 0.1 + .2") == "0.3" && QuickMath.Evaluate("= −(3 + 2) × 4 ÷ 2") == "-10");
+    Check("Calculator rejects incomplete or excessive expressions",
+        new[] { "1+2", "=", "=1/0", "=2+(", "=1e12", "=alert(0)", "=" + new string('(', 200) }
+            .All(x => QuickMath.Evaluate(x) == null));
     long loadBytes = GC.GetAllocatedBytesForCurrentThread();
     Check("Supplementary rules loaded with base rules", Shield.Size > 195000);
     Console.WriteLine($"Filter initialization allocated {GC.GetAllocatedBytesForCurrentThread() - loadBytes:N0} bytes");

@@ -31,13 +31,21 @@ foreach ($file in $files) {
     }
     $path = Join-Path $destination $relative
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
-    if ($relative -ne $filter) {
+    if ($relative -eq $filter) {
+        & "$PSScriptRoot/PackFilter.ps1" -SourceFile $file.FullName -OutputFile "$path.br"
+        continue
+    }
+    if ($relative -notin @('UglyToad.PdfPig.dll', 'UglyToad.PdfPig.Fonts.dll')) {
         [IO.File]::Copy($file.FullName, $path)
         continue
     }
     $bytes = [IO.File]::ReadAllBytes($file.FullName)
     $output = [IO.File]::Open("$path.br", [IO.FileMode]::CreateNew)
     try {
+        # Sift.PdfText checks the decoded size and SHA-256 before using the
+        # original library. Keep all maps, fonts and language support intact.
+        $output.Write([BitConverter]::GetBytes([int]$bytes.Length))
+        $output.Write([Security.Cryptography.SHA256]::HashData($bytes))
         $codec = [IO.Compression.BrotliStream]::new($output, [IO.Compression.CompressionLevel]::SmallestSize)
         try { $codec.Write($bytes, 0, $bytes.Length) } finally { $codec.Dispose() }
     } finally { $output.Dispose() }

@@ -123,6 +123,10 @@ internal sealed partial class BrowserWindow
         if (tab.Local || !Navigation.Web(tab.Url)) return;
         var value = withTitle ? PageReference(tab.Label, tab.Url, markdown) : tab.Url;
         if (!CopyText(value, markdown ? "Markdown link copied" : withTitle ? "Title and address copied" : "Address copied")) return;
+        ShowCopied(tab);
+    }
+    void ShowCopied(BrowserTab tab)
+    {
         copiedTab = tab.Id;
         copiedUrl = tab.Url;
         copyTimer.Stop();
@@ -141,9 +145,12 @@ internal sealed partial class BrowserWindow
         if (!Current.Local && Navigation.Web(Current.Url))
         {
             m.Option("Copy address    Ctrl+Shift+L", CopyAddress, "\uE8C8");
+            if (LinkTools.CleanCopy(Current.Url) != Current.Url)
+                m.Option("Copy clean link", CopyCleanLink, "\uEA18");
             m.Option("Copy title and address", () => CopyPageLink(true), "\uE71B");
             m.Option("Copy Markdown link", () => CopyPageLink(true, true), "\uE71B");
             m.Divider();
+            m.Option("QR code for this page", ShowPageCode, "\uED14");
             m.Option("Open in a new tab", () => NewTab(Current.Url, Current.Private), "\uE710");
         }
         m.Option("Paste and go", PasteAddress, "\uE77F");

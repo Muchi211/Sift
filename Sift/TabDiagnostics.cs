@@ -117,12 +117,41 @@ internal sealed partial class BrowserWindow
         check("Only the selected tab has an accent and it cannot intercept clicks",
             cells.All(c => c.Selected == (c.Tab == Current) && !c.Marker.IsHitTestVisible &&
                   c.Marker.Opacity == (c.Selected ? 1 : 0)) && cells.First().Hit == original && UsableButtons());
+        var tools = new SiftMenu();
+        AddSpaceTools(tools);
+        check("A lone private tab cannot switch back to a regular tab or copy blank tabs",
+            tools.Items.Any(i => i.Text == "Back to last used tab" && !i.Enabled) &&
+            tools.Items.Any(i => i.Text == "Copy regular tab links" && !i.Enabled));
+        // Exercise link collection without navigating or using the system clipboard.
+        var sample = new Space();
+        var one = sample.Add("https://example.org/one");
+        sample.Add("https://example.org/private", true);
+        sample.Add("https://example.org/local").LocalPath = "test.txt";
+        sample.Add(one.Url);
+        sample.Add();
+        sample.Add("file:///test.txt");
+        var two = sample.Add("https://example.org/Two#chapter");
+        check("Copy links keeps tab order and skips private, local, blank, non-web and duplicate links",
+            RegularTabLinks(sample).SequenceEqual(new[] { one.Url, two.Url }));
         state.ReduceMotion = true;
         Select(first);
         Select(secret);
         check("Reduce animations disables tab background transitions",
             cells.Where(c => c.Tab == first || c.Tab == secret).All(c => c.Host.BackgroundTransition == null));
         state.ReduceMotion = false;
+        Select(first);
+        tools = new();
+        AddSpaceTools(tools);
+        var previousTab = tools.Items.SingleOrDefault(i => i.Text == "Back to last used tab");
+        previousTab?.Run?.Invoke();
+        check("Last used tab skips the private page and keeps the existing search draft",
+            previousTab?.Enabled == true && Current == middle && pages[middle.Id].Input == draft &&
+            draft.Text == "unsent" && LastUsedTab() == first);
+        AddPane(first);
+        previousTab?.Run?.Invoke();
+        check("A stale switch action cannot change a split view", Current == first && LastUsedTab() == null &&
+            Here.Panes.SequenceEqual(new[] { middle.Id, first.Id }));
+        Here.Single();
         Select(first);
         ShowAddress(true);
         await Task.Delay(190);

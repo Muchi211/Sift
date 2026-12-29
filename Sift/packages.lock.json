@@ -32,6 +32,12 @@
           "Microsoft.WindowsAppSDK.InteractiveExperiences": "2.7.2"
         }
       },
+      "Net.Codecrete.QrCodeGenerator": {
+        "type": "Direct",
+        "requested": "[3.2.1, 3.2.1]",
+        "resolved": "3.2.1",
+        "contentHash": "MLseDo4x2T8+7gbXDt5vLjC4b6v4SavtrwoM+adKjlicnTHAqII4zAWy8VL5D94oB3VA8qz7bvMyOxfVLJnARg=="
+      },
       "HtmlAgilityPack": {
         "type": "Transitive",
         "resolved": "1.13.2",

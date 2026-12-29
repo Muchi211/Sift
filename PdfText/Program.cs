@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.IO.Compression;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 using UglyToad.PdfPig.Exceptions;
@@ -20,6 +23,40 @@ internal static class Program
         // (which may include PDF data) off both the JSON pipe and the console.
         if (args.Length != 0 || !Console.IsInputRedirected || !Console.IsOutputRedirected)
             return (int)Result.Pipe;
+        // The two PDF libraries contain several megabytes of character maps
+        // and font metrics. Only this isolated, on-demand reader needs them.
+        try
+        {
+            LoadLibrary("UglyToad.PdfPig.Fonts");
+            LoadLibrary("UglyToad.PdfPig");
+            return ReadDocument();
+        }
+        catch { return (int)Result.Invalid; }
+    }
+
+    static void LoadLibrary(string name)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, name + ".dll.br");
+        if (!File.Exists(path)) return; // Plain SDK publish keeps the regular DLLs.
+        using var file = File.OpenRead(path);
+        if (file.Length is <= 36 or > 8_388_608) throw new InvalidDataException();
+        Span<byte> header = stackalloc byte[36];
+        file.ReadExactly(header);
+        int length = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(header);
+        if (length is <= 0 or > 8_388_608) throw new InvalidDataException();
+        byte[] library = new byte[length];
+        using var reader = new BrotliStream(file, CompressionMode.Decompress);
+        reader.ReadExactly(library);
+        if (reader.ReadByte() != -1 || !SHA256.HashData(library).AsSpan().SequenceEqual(header[4..]))
+            throw new InvalidDataException();
+        using var data = new MemoryStream(library, writable: false);
+        if (AssemblyLoadContext.Default.LoadFromStream(data).GetName().Name != name)
+            throw new InvalidDataException();
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static int ReadDocument()
+    {
         try
         {
             using var input = Console.OpenStandardInput();

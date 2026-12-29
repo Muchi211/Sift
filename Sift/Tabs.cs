@@ -630,6 +630,7 @@ internal sealed partial class BrowserWindow
                 menu.Option("Put to sleep", () => _ = Suspend(p));
         }
         AddMoveOptions(menu, t);
+        menu.Group("This Space", "\uE8F1", AddSpaceTools);
         menu.Divider();
         menu.Option("Close tab    Ctrl+W", () => CloseTab(t), "\uE711");
         AddTabActions(menu, t);
@@ -675,6 +676,39 @@ internal sealed partial class BrowserWindow
             OpenFiles([path], tab.Private);
         else
             NewTab(tab.Url, tab.Private);
+    }
+    BrowserTab? LastUsedTab()
+    {
+        // The sleep timer already tracks when a page left the screen. Only
+        // inspect this Space on demand. Never replace a pane in a split.
+        if (Here.Panes.Count != 0) return null;
+        var active = Current;
+        PageState? last = null;
+        foreach (var tab in Here.Tabs)
+            if (tab != active && tab.Private == active.Private && pages.TryGetValue(tab.Id, out var page) &&
+                !page.Disposed && (last == null || page.LastHidden > last.LastHidden))
+                last = page;
+        return last?.Tab;
+    }
+    static string[] RegularTabLinks(Space space) => space.Tabs.Where(CanBookmarkTab)
+        .Select(t => t.Url).Distinct(StringComparer.Ordinal).ToArray();
+    void AddSpaceTools(SiftMenu menu)
+    {
+        var source = Here;
+        var last = LastUsedTab();
+        bool hasLinks = source.Tabs.Any(CanBookmarkTab);
+        menu.Option("Back to last used tab", () =>
+        {
+            if (Here == source && last != null && last == LastUsedTab()) Select(last);
+        }, "\uE72B", last != null);
+        menu.Option("Copy regular tab links", () =>
+        {
+            if (Here != source) return;
+            var links = RegularTabLinks(source);
+            if (links.Length == 0) { Notify("No regular tab links in this Space."); return; }
+            CopyText(string.Join(Environment.NewLine, links), links.Length == 1 ? "1 link copied" : $"{links.Length} links copied");
+        }, "\uE8C8", hasLinks);
+        menu.Option("Bookmark regular tabs    Ctrl+Shift+D", BookmarkTabs, "\uE735", hasLinks);
     }
     void AddTabActions(SiftMenu menu, BrowserTab tab)
     {
@@ -814,7 +848,8 @@ internal sealed partial class BrowserWindow
             group.Divider();
             group.Option("New regular tab    Ctrl+N", () => NewTab("", false), "\uE710");
             AddMoveOptions(group, Current);
-            group.Option("Bookmark regular tabs    Ctrl+Shift+D", BookmarkTabs, "\uE735", Here.Tabs.Any(CanBookmarkTab));
+            AddSpaceTools(group);
+            group.Divider();
             group.Option("Close tab    Ctrl+W", () => CloseTab(Current), "\uE711");
             AddTabActions(group, Current);
         });

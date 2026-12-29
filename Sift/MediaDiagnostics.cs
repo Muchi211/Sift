@@ -91,6 +91,22 @@ internal sealed partial class BrowserWindow
                     await Navigate(page, url, true);
                     for (int i = 0; i < 100 && (page.Loading || !videoBlocked || !imageBlocked); i++) await Task.Delay(40);
                     string label = priv ? "Private" : "Regular";
+                    var extract = await core.ExecuteScriptAsync($$"""
+                        (() => {
+                          const doc = document.implementation.createHTMLDocument("Field notes from the coast");
+                          const main = doc.body.appendChild(doc.createElement("article"));
+                          const aside = main.appendChild(doc.createElement("aside"));
+                          aside.textContent = "Newsletter offer";
+                          for (let i = 0; i < 8; i++)
+                            main.appendChild(doc.createElement("p")).textContent =
+                              "The sea was calm near the shore, and a light breeze moved through the trees. Chapter " + i + ".";
+                          const result = {{ReaderCode.Extract}}(doc);
+                          return result.includes("readability-page-1") && result.includes("Chapter 7") &&
+                            !result.includes("Newsletter offer") && aside.isConnected &&
+                            main.querySelectorAll("p").length === 8;
+                        })()
+                        """);
+                    check(label + " Mozilla Readability extracts article prose without changing the page", extract == "true");
                     check(label + " media requests stop even with the shield paused", imageBlocked && videoBlocked &&
                         page.Blocked == 0 && page.PausedHost == host);
                     check(label + " block covers the document at startup", await core.ExecuteScriptAsync(

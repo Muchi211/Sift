@@ -22,7 +22,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Sift.ico</ApplicationIcon>
     <AssemblyName>Sift</AssemblyName>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
     <Description>Independent Windows adaptation of Search by Office Commun</Description>
     <Product>Sift Browser</Product>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
@@ -38,6 +38,8 @@
     <Content Include="../Notices/*.txt" Link="Notices/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Core/Sift.Core.csproj" />
     <ProjectReference Include="../PdfText/Sift.PdfText.csproj" />
+    <PackageReference Include="Net.Codecrete.QrCodeGenerator" Version="[3.2.1]" />
+    <TrimmableAssembly Include="QrCodeGenerator" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />

@@ -152,7 +152,14 @@ internal sealed partial class BrowserWindow
             defaults.Visible(q.Length == 0);
             if (pick >= 0) matches[pick].Button.Background = unselected;
             pick = -1;
-            if (q.Length != 0 && !p.Tab.Private)
+            if (q.StartsWith('='))
+            {
+                var answer = QuickMath.Evaluate(q);
+                var result = RowLink("\uE8EF", answer ?? "Try = 240 × 15%", answer == null ? "Offline" : "Copy result",
+                    () => { if (input.Text.Trim() == q && p.Input == input && !p.Disposed) { FocusPane(p.Tab); Go(q); } });
+                next.Add((new Link("Calculator", q, default), result));
+            }
+            else if (q.Length != 0 && !p.Tab.Private)
             {
                 AddMatches(state.Bookmarks, q);
                 AddMatches(state.History, q);
@@ -591,8 +598,14 @@ internal sealed partial class BrowserWindow
             bool fresh = blank == null && typed == initial;
             string q = fresh && !tabsOnly ? "" : typed;
             bool Match(string s) => s.Contains(q, StringComparison.OrdinalIgnoreCase);
-            var dest = !tabsOnly && typed.Length > 0 ? Navigation.Resolve(typed, state.Engine) : null;
+            bool calculate = !tabsOnly && typed.StartsWith('=');
+            var dest = !tabsOnly && !calculate && typed.Length > 0 ? Navigation.Resolve(typed, state.Engine) : null;
             bool search = dest?.StartsWith(Navigation.Engines[state.Engine], StringComparison.Ordinal) == true;
+            if (calculate)
+            {
+                var result = QuickMath.Evaluate(typed);
+                Choice("\uE8EF", result ?? "Try = 240 × 15%", result == null ? "Offline" : "Copy result", () => Go(typed));
+            }
             // AddressCommands.swift. The exact command runs on Enter. A partial
             // match stays below the ordinary search, never claiming a query.
             if (quiet && search && !fresh)
@@ -628,7 +641,7 @@ internal sealed partial class BrowserWindow
             bool exactCommand = choices.Count != 0;
             if (dest != null)
                 Choice(quiet && search ? "\uE721" : "\uE72A", typed, search ? state.Engine : "Go", () => Go(typed));
-            if (tabsOnly || !fresh && q.Length > 0)
+            if (tabsOnly || !calculate && !fresh && q.Length > 0)
             {
                 foreach (var s in state.Spaces)
                 {
@@ -643,7 +656,7 @@ internal sealed partial class BrowserWindow
                     }
                 }
             }
-            if (!tabsOnly && !current.Private && (blank == null || q.Length != 0))
+            if (!tabsOnly && !calculate && !current.Private && (blank == null || q.Length != 0))
             {
                 seen.Clear();
                 void AddLinks(List<Link> links, string symbol)
@@ -688,6 +701,8 @@ internal sealed partial class BrowserWindow
                 if (!current.Local && Navigation.Web(current.Url))
                 {
                     ToolMatch("Copy address", "Ctrl+Shift+L", "\uE8C8", CopyAddress);
+                    ToolMatch("QR code for this page", "Share", "\uED14", ShowPageCode);
+                    ToolMatch("Copy clean link", "Without tracking tags", "\uEA18", CopyCleanLink);
                     ToolMatch("Copy title and address", "Page link", "\uE71B", () => CopyPageLink(true));
                     ToolMatch("Copy Markdown link", "Page link", "\uE71B", () => CopyPageLink(true, true));
                 }
@@ -732,7 +747,7 @@ internal sealed partial class BrowserWindow
             // keeping the selected row and the caret live on each keystroke.
             if (revealing && blank != null && frame.IsLoaded) RevealField(scroll);
             if (scroll.VerticalOffset != 0) scroll.ChangeView(null, 0, null, true);
-            HighlightResult(shown > 0 && (tabsOnly || dest != null) ? 0 : -1);
+            HighlightResult(shown > 0 && (tabsOnly || calculate || dest != null) ? 0 : -1);
         }
         box.TextChanged += (_, _) => RefreshResults();
         box.PreviewKeyDown += (_, e) =>

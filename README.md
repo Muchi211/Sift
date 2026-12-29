@@ -5,7 +5,7 @@
 # Sift for Windows
 
 A quiet place to search, read and switch between spaces.  
-Windows 10 and 11 · x64 · Preview 0.8.0 · No Sift account required
+Windows 10 and 11 · x64 · Preview 0.9.0 · No Sift account required
 
 **[Download for Windows](https://github.com/Muchi211/Sift/releases/latest)** &nbsp; · &nbsp; [Quick start](Start-here.txt) &nbsp; · &nbsp; [What’s new](#whats-new)
 
@@ -17,11 +17,19 @@ Windows 10 and 11 · x64 · Preview 0.8.0 · No Sift account required
 
 **First install** · Review the [Microsoft component terms](Notices/WinAppSDK-License.txt) before downloading. Choose **Setup** for an installed copy or **Portable** to run from a folder. The portable 7z and ZIP have identical contents. Choose 7z for the smallest download if your extractor supports it. The Windows binaries are unsigned. Sift checks a separately signed manifest for updates.
 
-**Size on Windows** · The portable 7z download is about 21.5 MB and the setup ZIP is about 27.5 MB. Each version contains about 92.6 MB of application files, including .NET and WinUI. Sift uses the shared Evergreen WebView2 runtime. Personal profiles, cache and optional extension downloads use additional space.
+**Size on Windows** · The portable 7z download is about 21.5 MB and the setup ZIP is about 27.5 MB. Each version contains about 89 MB of application files, including .NET and WinUI. Sift uses the shared Evergreen WebView2 runtime. Personal profiles, cache and optional extension downloads use additional space.
 
-For a smaller footprint on NTFS, close Sift, right-click the extracted portable folder and choose **Properties → Advanced → Compress contents to save disk space**. Apply to the folder, subfolders and files. The test copy used about 58 MB with Windows compression. Actual space varies by drive. Clear the same checkbox to undo it.
+For a smaller footprint on NTFS, close Sift, right-click the extracted portable folder and choose **Properties → Advanced → Compress contents to save disk space**. Apply to the folder, subfolders and files. Windows can compress these files in place. Actual space varies by drive. Clear the same checkbox to undo it.
 
 ## What’s new
+
+- **Offline calculations.** Type `= 240 × 15%` in the address field, then select **36** to copy the result. Expressions starting with `=` stay on your device.
+- **Share a page.** Right-click the address and choose **QR code for this page**. Scan it or save a PNG. **Copy clean link** appears when Sift recognizes removable tracking tags. Ordinary copies keep the original address. Treat private links like passwords.
+- **A better reading view.** Sift uses Mozilla Readability on a copy of the loaded page. Choose **Aa** for the font, column width and line spacing. See reading time and word count beside the controls when space allows.
+- **Tab shortcuts.** Under **⋯ → Tabs and layout**, go back to the last tab you used in the same Space and privacy mode, or copy the distinct regular web addresses in this Space. Local files and private tabs are excluded from the list.
+- **Less space on disk.** Sift loads two compressed PdfPig libraries when you search PDF text. The full domain list uses a smaller lossless format. Both .NET and WinUI are still included.
+
+### More ways to use Sift
 
 - **Faster startup.** A blank tab opens without loading the web engine or unpacking the domain list. On a regular launch, Sift can reuse a small local .NET startup cache. It validates your session as it builds the window.
 - **Motion you can tune.** Try **Settings → General → Animations → Smooth, Quick or Off**. Tab highlights, panels and presses use timing adapted from [Search](https://github.com/driceroland/Search/blob/92ae8dfb771c00b4b7eb3764d0001888b1a53f38/Sources/Search/Design.swift). Battery saver switches Smooth to Quick. Windows can turn effects off.
@@ -37,6 +45,8 @@ For a smaller footprint on NTFS, close Sift, right-click the extracted portable 
 | [![Five pinned tabs](Screenshots/pins.png)](Screenshots/pins.png) | [![Settings in dark mode](Screenshots/settings.png)](Screenshots/settings.png) |
 | **Address tools** | **Download progress** |
 | [![Address tools](Screenshots/page-tools.png)](Screenshots/page-tools.png) | [![Download progress](Screenshots/downloads.png)](Screenshots/downloads.png) |
+| **Offline QR sharing** | **Reader in dark mode** |
+| [![QR for a sample page](Screenshots/page-qr.png)](Screenshots/page-qr.png) | [![Reader and its controls](Screenshots/reader.png)](Screenshots/reader.png) |
 | **Extension manager** | **Media controls** |
 | [![Manage extensions](Screenshots/addons.png)](Screenshots/addons.png) | [![HaramBlur and all-media controls](Screenshots/media-options.png)](Screenshots/media-options.png) |
 | **Search within PDFs** | **English and Arabic documents** |
@@ -62,7 +72,7 @@ The setup ZIP contains the per-user Windows installer. Close Sift, extract the f
 
 **Website sign-ins.** Regular tabs are the default. They use the same local website profile after a tab closes. Persistent cookies can survive browser restarts until the site expires or revokes them. Sift never copies temporary cookies into permanent storage. Press Ctrl+Shift+N for a private tab. Sift history and tab restore start off.
 
-This is a preview. The 0.7.0 [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52503244142) ran using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
+This is a preview. The 0.8.0 [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52510991182) ran using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
 
 </details>
 
@@ -153,7 +163,7 @@ Use a recent x64 Windows installation with .NET SDK 10 and 64-bit PowerShell 7. 
 ./Packaging/Build.ps1
 ```
 
-The script runs the local checks, publishes the self-contained app to `artifacts/runtime` and writes a portable ZIP. Add `-SevenZip "C:\Program Files\7-Zip\7z.exe"` to also produce the solid 7z archive. The release uses partial trimming for framework code and keeps the three Sift assemblies, WebView2 projection and WinRT runtime rooted. JSON reflection remains enabled for saved profiles, extension data and signed updates. Packaging keeps the raw publish output for developers, omits optional CLR debugging and dump utilities from the distribution and stores the original blocklist in Brotli format. Sift checks the decompressed bytes against the pinned SHA-256. It leaves any existing output folder untouched. Use `-Destination` with a fresh folder for another build. The app contains the .NET and WinUI components. Sift shares the Windows web engine across applications. It does not bundle a copy of Chromium. Full browsing requires a current [Evergreen WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+The script runs the local checks, publishes the self-contained app to `artifacts/runtime` and writes a portable ZIP. Add `-SevenZip "C:\Program Files\7-Zip\7z.exe"` to also produce the solid 7z archive. The release uses partial trimming for framework code and keeps the three Sift assemblies, WebView2 projection and WinRT runtime rooted. JSON reflection remains enabled for saved profiles, extension data and signed updates. Packaging keeps the raw publish output for developers, omits optional CLR debugging and dump utilities from the distribution and stores the domain list as four Brotli streams. Sift checks the reconstructed list against the pinned SHA-256. The separate PDF helper checks the length and checksum of its two packed libraries before loading them in memory. It leaves any existing output folder untouched. Use `-Destination` with a fresh folder for another build. The app contains the .NET and WinUI components. Sift shares the Windows web engine across applications. It does not bundle a copy of Chromium. Full browsing requires a current [Evergreen WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 For an MSI as well, use WiX Toolset 5.0.2. These commands install a build tool into a local tools directory and build the setup package. They do not run the installer.
 
@@ -207,6 +217,8 @@ In the app, **Settings → Connection check** shows separate outcomes for the We
 | --- | --- |
 | Sift | Window, address field, sidebar, tabs, split panes, profiles, settings, WebView2 and diagnostics |
 | Core | Session storage, URL handling, local blocking, text extraction, NoMusic player scripts and extension checks |
+| Article extraction | Unmodified [Mozilla Readability 0.6.0](https://github.com/mozilla/readability/tree/0.6.0), [Apache 2.0](Notices/Readability.txt). Used only when opening Reader on a rendered page. Sift converts the result to native text and links. |
+| Offline QR codes | [QrCodeGenerator 3.2.1](https://www.nuget.org/packages/Net.Codecrete.QrCodeGenerator/3.2.1), [MIT](Notices/QrCodeGenerator.txt) |
 | PdfText | On-demand, pipe-based PDF extraction with [PdfPig 0.1.16](https://github.com/UglyToad/PdfPig/tree/a7bb35662bbbf405efddad50aedc9bcdcf515afc) under [Apache 2.0](Notices/PdfPig.txt) |
 | Filters | Separate, unmodified source list used by Sift’s built-in protection |
 | Checks | Repeatable model and network tests |

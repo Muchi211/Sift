@@ -62,6 +62,11 @@ internal sealed partial class BrowserWindow
         await Task.Delay(220);
         root.UpdateLayout();
         var origin = draft.TransformToVisual(root).TransformPoint(default);
+        draft.Text = "= 240 × 15%";
+        await Task.Delay(120);
+        root.UpdateLayout();
+        verify("Local calculator offers a result without navigating",
+            Current.IsBlank && Buttons(pages[start.Id].Body).Any(b => AutomationProperties.GetName(b).StartsWith("36 Copy result")));
         draft.Text = "example.org";
         await Task.Delay(110);
         root.UpdateLayout();

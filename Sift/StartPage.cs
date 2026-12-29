@@ -89,6 +89,13 @@ internal sealed partial class BrowserWindow
             menu.Option("Full pages", () => Pick(state.Engine, false), !state.TextFirst ? "\uE73E" : null);
             menu.Option("Text view", () => Pick(state.Engine, true), state.TextFirst ? "\uE73E" : null);
             menu.Divider();
+            menu.Option("Calculate offline    =", () =>
+            {
+                if (page.Disposed || page.Input is not { } input || Current != tab) return;
+                if (!input.Text.TrimStart().StartsWith('=')) input.Text = "= " + input.Text;
+                input.Focus(FocusState.Programmatic);
+                input.Select(input.Text.Length, 0);
+            }, "\uE8EF");
             menu.Option(tab.Private ? "New regular tab    Ctrl+N" : "New private tab    Ctrl+Shift+N", () => NewTab("", !tab.Private));
             OpenMenu(menu, button, "Search options");
         }, 32);

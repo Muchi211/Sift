@@ -1,4 +1,4 @@
-Sift for Windows 0.8.0
+Sift for Windows 0.9.0
 Public preview • December 2026
 
 Sift is an independent Windows adaptation of Search by Office Commun. The name and icon in this preview are separate from the original app. Office Commun, Microsoft and the uBlock Origin contributors have not endorsed this preview.
@@ -42,7 +42,13 @@ NoMusic is an optional, per-profile download. Sift gets 3.1.1 from the developer
 
 The local YouTube controls watch for labeled ad placements and an available Skip button. The browser checks the separate HaGeZi domain file without sending browsing addresses to a list provider. Sift can ask Windows to open the installed iCloud Passwords app. The button does not send page information or read passwords.
 
+Sift calculates address-field expressions and creates page QR codes locally. The link inside a QR code may contain private details. Sharing it or copying a link can disclose those details. Copy clean link removes a limited set of tracking parameters. Reader runs the article extractor in the current web view on a detached copy of the page. It sends no article content to an extraction service.
+
 Attribution
+
+Mozilla Readability 0.6.0, Copyright (c) 2010 Arc90 Inc, used under the Apache License 2.0. See Readability.txt for the terms and upstream link.
+QrCodeGenerator 3.2.1, Copyright (c) 2018 Manuel Bleichenbacher, MIT. See QrCodeGenerator.txt.
+https://github.com/manuelbl/QrCodeGenerator/tree/6d9546ee4c8fd514e9aa4a5a65ea7133ab9c19e4
 
 Search, copyright (c) 2026 Office Commun. This port adapts parts of the browser design, tab and Space behavior, web address handling, reading view and Shield rules. The original MIT license is included unchanged in LICENSE-Search.txt.
 https://github.com/driceroland/Search/tree/4ce88dd6c14af888270923c138a76e8d7b742287

@@ -582,7 +582,7 @@ internal sealed partial class BrowserWindow
         title.Add(Text("Privacy and licenses", 19, Ink, true));
         var close = title.Add(Tool("\uE711", "Close", () => Dismiss()), 1);
         panel.Add(title);
-        string[] files = ["Sift.txt","PdfPig.txt","Filter-sources.txt","NoMusic-ISC.txt","FastEnhancer-MIT.txt","RNNoise-BSD.txt","HaramBlur-AGPL.txt","HaGeZi-GPL.txt","LICENSE-Search.txt","HtmlAgilityPack.txt","WebView2-License.txt","WebView2-Notices.txt",
+        string[] files = ["Sift.txt","QrCodeGenerator.txt","Readability.txt","PdfPig.txt","Filter-sources.txt","NoMusic-ISC.txt","FastEnhancer-MIT.txt","RNNoise-BSD.txt","HaramBlur-AGPL.txt","HaGeZi-GPL.txt","LICENSE-Search.txt","HtmlAgilityPack.txt","WebView2-License.txt","WebView2-Notices.txt",
             "WinAppSDK-License.txt","WinAppSDK-Notices.txt","WinUI-Notices.txt","NET-License.txt","NET-Notices.txt"];
         var content = Prose("", 13, Ink);
         content.Margin = new(20, 4, 20, 22);
