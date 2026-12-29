@@ -1,0 +1,112 @@
+name: Sift 0.9.3 verify the New tab drop inside the layout editor
+on:
+  push:
+    branches: [verify-pointer-093]
+    paths: ['.github/workflows/verify-pointer-093.yml']
+permissions:
+  contents: read
+jobs:
+  webview:
+    runs-on: windows-2025
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.403'
+      - name: Build the Windows browser
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet --list-sdks
+          '{"sdk":{"version":"10.0.403","rollForward":"disable"}}' | Set-Content -LiteralPath global.json
+          dotnet --version
+          dotnet restore Sift/Sift.csproj --locked-mode -p:Platform=x64 -m:1
+          if ($LASTEXITCODE) { throw 'Restore failed' }
+          dotnet publish Sift/Sift.csproj -m:1 -c Release -p:Platform=x64 -p:DebugSymbols=false -p:DebugType=None -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\publish" --no-restore
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          & ./Packaging/Stage.ps1 -Published "$env:RUNNER_TEMP\publish" -Runtime "$env:RUNNER_TEMP\browser"
+      - name: Check WebView2 on the disposable Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtime = Get-ChildItem -Path "C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
+          if (!$runtime) {
+            $exe = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $exe
+            $signature = Get-AuthenticodeSignature -LiteralPath $exe
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notlike '*CN=Microsoft Corporation,*') { throw 'Invalid Microsoft installer signature' }
+            $setup = Start-Process $exe -ArgumentList '/silent','/install' -WindowStyle Hidden -Wait -PassThru
+            Write-Output "WebView2 installer status $($setup.ExitCode)"
+          } else { $runtime | ForEach-Object FullName }
+      - name: Check layout inside a disposable Sift window
+        id: layout
+        shell: pwsh
+        env:
+          SIFT_TEST_LAYOUT: '1'
+          SIFT_TEST_LAYOUT_DRAG: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          using System.Threading;
+          public static class LayoutGesture {
+            [StructLayout(LayoutKind.Sequential)] public struct Point {public int x; public int y;}
+            [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr w,ref Point p);
+            [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+            [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+            [DllImport("user32.dll")] static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr extra);
+            [DllImport("user32.dll")] static extern bool IsWindow(IntPtr w);
+            [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint process);
+            static uint Owner(IntPtr w) { uint pid; GetWindowThreadProcessId(w, out pid); return pid; }
+            public static void Test(IntPtr w,int x,int y,int dx,int dy){
+              if(w==IntPtr.Zero) throw new Exception("No test window");
+              SetForegroundWindow(w);
+              Thread.Sleep(300);
+              var p=new Point();
+              if(!ClientToScreen(w,ref p)||GetForegroundWindow()!=w) throw new Exception("Test window is not active");
+              Point start=new Point { x = p.x+x, y = p.y+y };
+              Point end=new Point { x = p.x+dx, y = p.y+dy };
+              if(Owner(WindowFromPoint(start))!=Owner(w)||Owner(WindowFromPoint(end))!=Owner(w)) throw new Exception("The drag must stay inside Sift.");
+              Console.WriteLine("Source and drop target both belong to Sift.");
+              SetCursorPos(start.x,start.y);
+              Thread.Sleep(250);
+              mouse_event(2,0,0,0,UIntPtr.Zero);
+              try {
+                Thread.Sleep(160);
+                for(int i=1;i<=48;i++) {
+                  // A drag image may take focus. Limit the gesture to this app's client rectangle.
+                  if (!IsWindow(w)) throw new Exception("Sift closed during drag");
+                  SetCursorPos(p.x+x+(dx-x)*i/48,p.y+y+(dy-y)*i/48);
+                  Thread.Sleep(30);
+                }
+                Thread.Sleep(390);
+              } finally { mouse_event(4,0,0,0,UIntPtr.Zero); }
+            }
+          }
+          '@
+          $dir = Join-Path $env:RUNNER_TEMP 'layout-test'
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP\browser" -Destination $dir -Recurse
+          $log = Join-Path $dir 'Sift-Diagnostics\result.log'
+          $test = Start-Process "$dir\Sift.exe" -ArgumentList '--self-test' -WindowStyle Hidden -PassThru
+          for ($i=0; $i -lt 360 -and !$test.HasExited; $i++) {
+            if ((Test-Path $log) -and (Get-Content $log -Raw) -match 'LAYOUT_DRAG (\d+) (\d+) (\d+) (\d+)') {
+              $test.Refresh()
+              try { [LayoutGesture]::Test($test.MainWindowHandle,$Matches[1],$Matches[2],$Matches[3],$Matches[4]) }
+              catch { Write-Output $_.Exception.Message }
+              break
+            }
+            Start-Sleep -Milliseconds 100
+          }
+          $done = $test.WaitForExit(90000)
+          $report = Get-Content -LiteralPath $log -Raw
+          Write-Output $report
+          if (!$done -or $test.ExitCode -ne 0 -or $report -notmatch 'PASS Windows pointer drop adds New tab before Address' -or
+              $report -notmatch 'PASS Save applies all three areas' -or $report -notmatch 'END \d+ passed, 0 failed, 0 unavailable') { throw 'Layout check incomplete' }
+
+
