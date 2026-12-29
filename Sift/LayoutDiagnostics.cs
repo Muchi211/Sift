@@ -40,10 +40,10 @@ internal sealed partial class BrowserWindow
             CustomizeLayout();
             await Tick();
             check("Layout editor opens with draggable shortcuts and a protected menu",
-                ModalSheet && Hit(Find("Add New tab")) && Find("Add New tab")!.CanDrag && Find("Arrange Address")!.CanDrag);
+                ModalSheet && Hit(Find("Add New tab")) && Find("Add New tab")?.Tag is LayoutGesture && Find("Arrange Address")?.Tag is LayoutGesture);
             await Capture("layout");
-            check("Extension buttons available for quick access", Find("Add NoMusic")?.CanDrag == true &&
-                Find("Add HaramBlur")?.CanDrag == true);
+            check("Extension buttons available for quick access", Find("Add NoMusic")?.Tag is LayoutGesture &&
+                Find("Add HaramBlur")?.Tag is LayoutGesture);
             if (Environment.GetEnvironmentVariable("SIFT_TEST_LAYOUT_DRAG") == "1" &&
                 Find("Add New tab") is Button source && Find("Arrange Address") is Button destination)
             {
@@ -58,12 +58,58 @@ internal sealed partial class BrowserWindow
                 await Tick();
                 check("Windows pointer drop adds New tab before Address", Find("Arrange New tab") != null &&
                     await Pick("Save layout") && state.Layout.Toolbar is { } order &&
-                    order.IndexOf("new") == order.IndexOf("address") - 1);
+                    order.IndexOf("new") >= 0 && order.IndexOf("new") == order.IndexOf("address") - 1 &&
+                    store.Load().Layout.Toolbar?.SequenceEqual(order) == true);
                 Dismiss(false);
                 CommitLayout(initial);
                 CustomizeLayout();
                 await Tick();
             }
+            if (Find("Add New tab") is Button fromButton && fromButton.Tag is LayoutGesture mouse &&
+                Find("Arrange Address") is Button address)
+            {
+                // Button can report Click first with no intervening move event.
+                mouse.PrimeClick!(address.TransformToVisual(root).TransformPoint(
+                    new Point(address.ActualWidth * .3, address.ActualHeight * .5)));
+                check("A click before pointer release honors the drop location", await Press(fromButton) &&
+                    await Pick("Save layout") && store.Load().Layout.Toolbar is { } saved &&
+                    saved.IndexOf("new") >= 0 && saved.IndexOf("new") + 1 == saved.IndexOf("address"));
+                Dismiss(false);
+                CommitLayout(initial);
+                CustomizeLayout();
+                await Tick();
+            }
+            else check("New tab and address are both available", false);
+            async Task<bool> Drop(string from, string to, double fraction = .5, bool cancel = false)
+            {
+                if (Find(from)?.Tag is not LayoutGesture gesture || Find(to) is not Button target) return false;
+                var pos = target.TransformToVisual(root).TransformPoint(new Point(target.ActualWidth * fraction, target.ActualHeight / 2));
+                gesture.Track(pos, false);
+                if (cancel) gesture.Cancel();
+                else gesture.Track(pos, true);
+                await Tick();
+                return true;
+            }
+            check("Canceled drag leaves the same draft", await Drop("Add New tab", "Arrange Address", .3, true) &&
+                Find("Save layout")?.IsEnabled == false);
+            check("Out of bounds drop leaves the same draft", await Drop("Add New tab", "Save layout") &&
+                Find("Save layout")?.IsEnabled == false);
+            check("Drop inserts before the address and can be moved to the other side",
+                await Drop("Add New tab", "Arrange Address", .3) && Find("Arrange New tab") is Button placed &&
+                Grid.GetColumn(placed) + 1 == Grid.GetColumn(Find("Arrange Address")!) &&
+                await Drop("Arrange New tab", "Arrange Address", .75) && Find("Arrange New tab") is Button after &&
+                Grid.GetColumn(after) == Grid.GetColumn(Find("Arrange Address")!) + 1);
+            check("Drag out removes a toolbar item", await Drop("Arrange New tab", "Remove from row") &&
+                Find("Arrange New tab") == null);
+            Dismiss(false);
+            CustomizeLayout("Tabs");
+            await Tick();
+            check("Dragging the plus between tab positions persists", await Drop("New tab button · After tabs",
+                "New tab button · Before tabs") && await Pick("Save layout") && store.Load().Layout.NewTab == "Before");
+            Dismiss(false);
+            CommitLayout(initial);
+            CustomizeLayout();
+            await Tick();
             check("Toolbar selection enables removal and move commands", await Pick("Add New tab") &&
                 Find("Arrange New tab") != null && Find("Remove from row")?.IsEnabled == true &&
                 await Pick("Move left") && await Pick("Remove from row") && Find("Arrange New tab") == null);
