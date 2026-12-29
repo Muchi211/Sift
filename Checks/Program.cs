@@ -16,6 +16,7 @@ try
     FileChecks.Run(dir, Check);
     DocumentChecks.Run(dir, Check);
     ChromeAddonChecks.Run(Check);
+    CheckLayouts(dir);
     var found = PdfLookup.Search(["Café au lait", "الشَّمْس اليوم", "Cafe cafe"], "CAFE");
     Check("PDF lookup uses page offsets and preserves diacritics", found.Count == 3 &&
         found[0] == new PdfMatch(0, 0, 4) && found[2] == new PdfMatch(2, 5, 4));
@@ -439,3 +440,78 @@ finally
 }
 Console.WriteLine($"{passes} passed, {fails} failed.");
 return fails == 0 ? 0 : 1;
+
+void CheckLayouts(string root)
+{
+    var first = Path.Combine(root, "layout-one");
+    Directory.CreateDirectory(first);
+    File.WriteAllText(Path.Combine(first, "session.json"), """{"Theme":"Dark","Quiet":false}""");
+    var local = new SessionStore(first);
+    var profile = local.Load();
+    var defaults = profile.Layout;
+    Check("Existing profiles keep automatic controls and their own theme", !local.Recovered &&
+        profile.Theme == "Dark" && !profile.Quiet && defaults is
+        { Toolbar: null, Footer: null, Start: null, NewTab: "After", SideRight: false, StartPosition: "Center", StartIcons: false });
+    Check("Automatic controls follow the selected toolbar style",
+        defaults.Items("Toolbar", false).Contains("home") && !defaults.Items("Toolbar", true).Contains("home") &&
+        defaults.Items("Tabs", true) is ["settings", "search", "spaces", "layout"] &&
+        defaults.Items("Start", false) is ["open", "bookmarks", "downloads"] && defaults.Items("Start", true) is ["bookmarks", "history", "downloads", "open"]);
+
+    Check("A full row swaps a chosen tool without affecting the address",
+        defaults.Replace("Tabs", true, "nomusic", "settings").Footer is ["nomusic", "search", "spaces", "layout"] &&
+        defaults.Replace("Toolbar", true, "blur", "address") == defaults &&
+        defaults.Replace("Tabs", true, "layout", "spaces") == defaults &&
+        defaults.Replace("Start", true, "not-a-tool", "open") == defaults);
+    var clear = new BrowserLayout { Toolbar = [], Footer = [], Start = [] };
+    clear.Normalize();
+    Check("An explicitly empty area stays empty except for the address",
+        clear.Items("Toolbar", false) is ["address"] && clear.Items("Tabs", true) is [] && clear.Items("Start", false) is []);
+    var row = clear.Place("Toolbar", true, "new", 0).Place("Toolbar", true, "downloads", 2);
+    var moved = row.Place("Toolbar", true, "new", 3);
+    Check("New tab can cross the address in both directions without modifying the previous layout",
+        row.Toolbar is ["new", "address", "downloads"] && moved.Toolbar is ["address", "downloads", "new"] &&
+        moved.Place("Toolbar", true, "new", 0).Toolbar is ["new", "address", "downloads"]);
+    Check("Moving the address works but removing it is refused",
+        row.Place("Toolbar", true, "address", 0).Toolbar is ["address", "new", "downloads"] &&
+        row.Place("Toolbar", true, "address", -1) == row);
+    Check("Removing a command leaves other areas untouched",
+        row.Place("Toolbar", true, "downloads", -1) is { Toolbar: ["new", "address"], Footer: [], Start: [] });
+    Check("Unchanged and invalid drops preserve automatic settings",
+        defaults.Place("Tabs", true, "search", 2) == defaults &&
+        defaults.Place("Tabs", true, "address", 1) == defaults &&
+        defaults.Place("Start", true, "https://invalid.example/", 2) == defaults);
+    Check("A full row permits reordering but refuses more commands",
+        defaults.Place("Tabs", true, "settings", 4).Footer is ["search", "spaces", "layout", "settings"] &&
+        defaults.Place("Tabs", true, "new", 0) == defaults);
+
+    profile.Layout = new BrowserLayout
+    {
+        Toolbar = [null!, "new", "new", "../extension", "javascript:invalid", "address", "address", "open"],
+        Footer = ["shield", "open", "open", "layout", "search", "spaces", "private"],
+        Start = ["layout", "new", "settings", "private", "spaces", "history", "open", "downloads"],
+        StartPosition = "outside", NewTab = "overlap"
+    };
+    local.Save(profile);
+    var repaired = local.Load().Layout;
+    Check("Loading saved layouts filters unknown, duplicate and misplaced controls in order",
+        !local.Recovered && repaired.Toolbar is ["new", "address", "open"] &&
+        repaired.Footer is ["open", "layout", "search", "spaces"] && repaired.Start is ["new", "settings", "private", "spaces", "history", "open"]);
+    Check("Unsupported placements fall back to valid positions", repaired is { NewTab: "After", StartPosition: "Center" });
+    var crowded = new BrowserLayout { Toolbar = BrowserLayout.Allowed("Toolbar").Where(id => id != "address").ToList() };
+    crowded.Normalize();
+    Check("A crowded saved toolbar reserves a slot for the address",
+        crowded.Toolbar is { Count: 13 } controls && controls.Count(id => id == "address") == 1 &&
+        crowded.Place("Toolbar", true, "address", 13).Toolbar is { Count: 13 } reordered && reordered[^1] == "address");
+
+    profile.Layout = moved with { NewTab = "Fixed", StartIcons = true, StartPosition = "Lower", SideRight = true };
+    local.Save(profile);
+    var other = new SessionStore(Path.Combine(root, "layout-two"));
+    var second = other.Load();
+    Check("Layout changes stay in their own profile", second.Layout == new BrowserLayout());
+    second.Layout = second.Layout.Place("Start", true, "new", 0);
+    other.Save(second);
+    Check("The snapshot preserves order, cleared rows and placement across restarts",
+        new SessionStore(first).Load().Layout is { Toolbar: ["address", "downloads", "new"], Footer: [], Start: [],
+            NewTab: "Fixed", StartIcons: true, StartPosition: "Lower", SideRight: true } &&
+        other.Load().Layout.Start is ["new", "bookmarks", "history", "downloads", "open"]);
+}

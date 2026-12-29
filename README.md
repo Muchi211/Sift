@@ -5,7 +5,7 @@
 # Sift for Windows
 
 A quiet place to search, read and switch between spaces.  
-Windows 10 and 11 · x64 · Preview 0.9.2 · No Sift account required
+Windows 10 and 11 · x64 · Preview 0.9.3 · No Sift account required
 
 **[Download for Windows](https://github.com/Muchi211/Sift/releases/latest)** &nbsp; · &nbsp; [Quick start](Start-here.txt) &nbsp; · &nbsp; [What’s new](#whats-new)
 
@@ -17,13 +17,26 @@ Windows 10 and 11 · x64 · Preview 0.9.2 · No Sift account required
 
 **First install** · Review the [Microsoft component terms](Notices/WinAppSDK-License.txt) before downloading. Choose **Setup** for an installed copy or **Portable** to run from a folder. The portable 7z and ZIP have identical contents. Choose 7z for the smallest download if your extractor supports it. The Windows binaries are unsigned. Sift checks a separately signed manifest for updates.
 
-**Size on Windows** · The portable 7z download is about 21.6 MB and the setup ZIP is about 27.5 MB. Each version contains about 88.8 MB of application files, including .NET and WinUI. Sift uses the shared Evergreen WebView2 runtime. Personal profiles, cache and optional extension downloads use additional space.
+**Size on Windows** · The portable 7z download is about 21.6 MB and the setup ZIP is about 27.5 MB. Each version contains about 89 MB of application files, including .NET and WinUI. Sift uses the shared Evergreen WebView2 runtime. Personal profiles, cache and optional extension downloads use additional space.
 
 For a smaller footprint on NTFS, close Sift, right-click the extracted portable folder and choose **Properties → Advanced → Compress contents to save disk space**. Apply to the folder, subfolders and files. Windows can compress these files in place. Actual space varies by drive. Clear the same checkbox to undo it.
 
-**Upgrading an extracted portable 0.9.1 folder?** The optional portable patch contains only changed files. Close Sift, including Quick Start, and extract the patch into a copy of your complete 0.9.1 portable folder. Let Windows replace matching files. Keep the original folder until you verify the new copy. For an MSI installation, use **Check for updates** instead.
+**Upgrading an extracted portable 0.9.2 folder?** The optional portable patch contains only changed files. Close Sift, including Quick Start, and extract the patch into a copy of your complete 0.9.2 portable folder. Let Windows replace matching files. Keep the original folder until you verify the new copy. For an MSI installation, use **Check for updates** instead.
 
 ## What’s new
+
+**Make Sift your own.** Open **⋯ → Customize layout** or press **Ctrl+Alt+L**. Drag a button into the preview. A blue line shows where it will land. On a full row, drop onto the item you want to replace. Drag a button back down to remove it.
+
+![The layout editor with toolbar presets and available actions](Screenshots/layout.png)
+
+- **Toolbar** — Start from Automatic, Minimal or Workspace. Choose up to 13 items including the address field. Place New tab, Private tab, NoMusic, HaramBlur and Downloads where you want them. The menu stays on the right.
+- **[Tabs & sidebar](Screenshots/layout-tabs.png)** — Choose the left or [right sidebar](Screenshots/layout-right.png), compact icons or top tabs. Move **+ New tab** before or after your tabs or pin it to the bottom or far right. Right-click **+ New tab** for the same choices. Pick up to four sidebar shortcuts.
+- **[New tab page](Screenshots/layout-start.png)** — Choose a search position and up to six actions. Switch to icons or keep only search. Drag saved website shortcuts onto one another to reorder them.
+- **Without dragging** — Click an available tool to add it. Select a preview item and use the arrows, **Ctrl+Left/Right** or **Delete**. On a full row, select an item and click its replacement. Use **Ctrl+Z**, **Ctrl+Y**, Reset row or Restore defaults before saving.
+
+**Save layout** applies all three areas to this profile. **Esc** or **Cancel** discards the draft. Changes to website shortcut order and the placement menu on **+ New tab** apply immediately.
+
+### Other recent changes
 
 - **A new Sift icon and start page.** Click the pencil to choose Ribbons or Gradient. Plain and Search only keep the page clear. Sift draws the ribbons below your shortcuts without network requests or animation loops.
 - **Faster feedback.** Quick uses 96 ms transitions. Smooth adds a short spring. Windows can turn effects off.
@@ -88,7 +101,7 @@ The setup ZIP contains the per-user Windows installer. Close Sift, extract the f
 
 **Website sign-ins.** Regular tabs are the default. They use the same local website profile after a tab closes. Persistent cookies can survive browser restarts until the site expires or revokes them. Sift never copies temporary cookies into permanent storage. Press Ctrl+Shift+N for a private tab. Sift history and tab restore start off.
 
-This is a preview. The 0.9.1 [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52530802701) ran using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered article extraction, media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
+This is a preview. The 0.9.2 [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52546203270) ran using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered article extraction, media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
 
 </details>
 

@@ -18,6 +18,7 @@ internal sealed partial class BrowserWindow : Window
     readonly Grid root = GridOf(), layout = GridOf([Auto, Star()], [Auto, Auto, Star()]);
     readonly Grid stage = GridOf(), head = GridOf([Auto, Auto, Auto, Auto, Auto, Star(), Auto, Auto, Auto, Auto, Auto, Auto, Auto]);
     readonly Grid side = GridOf([Star(), Px(4)], [Auto, Star(), Auto]);
+    readonly Thumb grip;
     readonly Border strip = new(), shade = new(), sheet = new(), toast = new();
     readonly Border drag = new() { Background = Clear };
     ProgressBar? progress;
@@ -137,9 +138,9 @@ internal sealed partial class BrowserWindow : Window
         tabsScroll.Content = tabColumn;
         side.Add(tabsScroll, 0, 1);
         side.Add(bottomTools, 0, 2);
-        var grip = side.Add(new Thumb { Width = 4, Background = Clear, HorizontalAlignment = H.Stretch, VerticalAlignment = V.Stretch, MinHeight = 0, MinWidth = 0, Opacity = 0.01 }, 1);
+        grip = side.Add(new Thumb { Width = 4, Background = Clear, HorizontalAlignment = H.Stretch, VerticalAlignment = V.Stretch, MinHeight = 0, MinWidth = 0, Opacity = 0.01 }, 1);
         Grid.SetRowSpan(grip, 3);
-        grip.DragDelta += (_, e) => { if (!Folded) { state.SideWidth = Math.Clamp(state.SideWidth + e.HorizontalChange, 160, 440); side.Width = state.SideWidth; } };
+        grip.DragDelta += (_, e) => { if (!Folded) { state.SideWidth = Math.Clamp(state.SideWidth + (state.Layout.SideRight ? -e.HorizontalChange : e.HorizontalChange), 160, 440); side.Width = state.SideWidth; } };
         grip.DragCompleted += (_, _) => { RenderTabs(); Dirty(); };
         layout.Add(strip, 0, 1, 2);
         strip.BorderThickness = new(0, 0, 0, 1);
@@ -166,6 +167,13 @@ internal sealed partial class BrowserWindow : Window
         EnableFileDrops();
         SetupToolbarInput();
         foreach (var control in head.Children.OfType<Button>().Append(copyLink)) PressFeedback(control);
+        ConfigureToolbar(titleZone);
+        head.RightTapped += (_, e) =>
+        {
+            if (e.Handled || ModalSheet) return;
+            e.Handled = true;
+            CustomizeLayout("Toolbar");
+        };
         root.RequestedTheme = WindowTheme(state.Theme);
         root.ActualThemeChanged += (_, _) => { if (ready && !quitting) Paint(); };
         root.Loaded += RootLoaded;
@@ -280,6 +288,7 @@ internal sealed partial class BrowserWindow : Window
     }
     void Paint()
     {
+        ConfigureToolbar();
         UpdatePalette();
         RefreshAppearance();
         root.Background = SideFill;
@@ -287,7 +296,7 @@ internal sealed partial class BrowserWindow : Window
         head.BorderBrush = Line;
         side.Background = SideFill;
         side.BorderBrush = Line;
-        side.BorderThickness = Quiet ? new(0, 0, 1, 0) : new(0);
+        ApplySidebarSide();
         seam.Visible(Quiet && side.Visibility == Visibility.Visible);
         menuSurface.CornerRadius = new(Quiet ? 10 : 14);
         location.CornerRadius = new(Quiet ? 12 : 10);
@@ -335,6 +344,7 @@ internal sealed partial class BrowserWindow : Window
     {
         head.Height = Quiet ? (state.CompactControls ? 34 : 42) : (state.CompactControls ? 40 : 46);
         head.Padding = new(Quiet ? 9 : 7, 0, customBar ? Math.Max(144, AppWindow.TitleBar.RightInset / Math.Max(1, root.XamlRoot?.RasterizationScale ?? 1) + 5) : 8, 0);
+        if (state.Layout.Toolbar != null) { FitToolbar(); return; }
         var available = root.ActualWidth - head.Padding.Left - head.Padding.Right;
         // Reserve the Windows caption buttons and a draggable gap. When
         // browsing, show the real origin without a second boxed text field.
@@ -372,22 +382,29 @@ internal sealed partial class BrowserWindow : Window
         SetToolbarIcon(addonButton, "\uEA86", Quiet ? Muted : Ink);
         RefreshDownloadButton();
         var (goBack, goForward) = has && p != null ? PageTravel(p) : (false, false);
-        back.Visible(has && !t.Local && root.ActualWidth >= 365);
-        forward.Visible(has && !t.Local && root.ActualWidth >= 520);
-        homeButton.Visible(!Quiet && root.ActualWidth >= 720 && (has || state.HomePage.Length != 0));
+        if (state.Layout.Toolbar == null)
+        {
+            back.Visible(has && !t.Local && root.ActualWidth >= 365);
+            forward.Visible(has && !t.Local && root.ActualWidth >= 520);
+            homeButton.Visible(!Quiet && root.ActualWidth >= 720 && (has || state.HomePage.Length != 0));
+        }
         back.IsEnabled = goBack;
         forward.IsEnabled = goForward;
         back.Opacity = goBack ? 1 : .4;
         forward.Opacity = goForward ? 1 : .4;
-        refresh.Visible(has && root.ActualWidth >= 425);
-        location.Visible(has && root.ActualWidth >= 355);
-        UpdateCopyAction();
-        shield.Visible(has && !textView && !t.Local && root.ActualWidth >= 600);
-        bookmarkButton.Visible(!Quiet && has && !t.Local && root.ActualWidth >= 565);
+        if (state.Layout.Toolbar == null)
+        {
+            refresh.Visible(has && root.ActualWidth >= 425);
+            location.Visible(has && root.ActualWidth >= 355);
+            UpdateCopyAction();
+            shield.Visible(has && !textView && !t.Local && root.ActualWidth >= 600);
+            bookmarkButton.Visible(!Quiet && has && !t.Local && root.ActualWidth >= 565);
+        }
+        else FitToolbar();
         if (full && exitFull.Child == null) SetupFullScreenExit();
         if (exitFull.Child != null) exitFull.Visible(full);
         if (loading && progress == null)
-            progress = head.Add(new ProgressBar { Height = 2, VerticalAlignment = V.Bottom, IsHitTestVisible = false, Visibility = Visibility.Collapsed }, 0, 0, 13);
+            progress = head.Add(new ProgressBar { Height = 2, VerticalAlignment = V.Bottom, IsHitTestVisible = false, Visibility = Visibility.Collapsed }, 0, 0, head.ColumnDefinitions.Count);
         if (progress != null && progress.IsIndeterminate != loading)
         {
             progress.IsIndeterminate = loading;
@@ -666,7 +683,7 @@ internal sealed partial class BrowserWindow : Window
     void LayoutPages()
     {
         var visible = Here.Visible.ToArray();
-        stage.Margin = full || Quiet ? new(0) : new(state.TopTabs ? 7 : 0, 0, 7, 7);
+        stage.Margin = full || Quiet ? new(0) : new(state.TopTabs || state.Layout.SideRight ? 7 : 0, 0, state.TopTabs || !state.Layout.SideRight ? 7 : 0, 7);
         stage.BorderThickness = new(full || Quiet ? 0 : 1);
         stage.CornerRadius = new(full || Quiet ? 0 : 12);
         bool single = visible.Length == 1;
@@ -774,7 +791,7 @@ internal sealed partial class BrowserWindow : Window
     {
         if (ModalSheet) return;
         if (!state.TopTabs) returnToCompact = state.Folded;
-        ChooseLayout(state.TopTabs ? returnToCompact ? CompactLayout : LeftLayout : TopLayout);
+        ChooseLayout(state.TopTabs ? returnToCompact ? CompactLayout : state.Layout.SideRight ? RightLayout : LeftLayout : TopLayout);
         if (overlay != null) PlaceOverlay();
     }
     void StepPane(int direction)

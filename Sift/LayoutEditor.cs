@@ -1,0 +1,588 @@
+using Windows.ApplicationModel.DataTransfer;
+using Microsoft.UI.Xaml.Automation.Peers;
+
+namespace Sift;
+
+internal sealed partial class BrowserWindow
+{
+    // An editor operates on a draft. Timed profile saves, Escape and closing
+    // the window cannot commit half of a rearrangement.
+    sealed record LayoutDraft(BrowserLayout Data, bool Top, bool Folded, bool Compact, bool Simple, bool Hidden);
+    LayoutDraft CurrentDraft() => new(state.Layout, state.TopTabs, state.Folded, state.CompactControls,
+        state.SimpleStart, state.SidebarHidden);
+
+    void CommitLayout(LayoutDraft draft)
+    {
+        var before = CurrentDraft();
+        if (before == draft) return;
+        state.Layout = draft.Data;
+        state.TopTabs = draft.Top;
+        state.Folded = draft.Folded;
+        state.CompactControls = draft.Compact;
+        state.SimpleStart = draft.Simple;
+        state.SidebarHidden = draft.Hidden;
+        returnToCompact = draft.Folded;
+        tabStyle = null;
+        mainMenuView = null;
+        Paint();
+        if (before.Data.Start != draft.Data.Start || before.Simple != draft.Simple ||
+            before.Data.StartPosition != draft.Data.StartPosition || before.Data.StartIcons != draft.Data.StartIcons)
+            RefreshBlanks();
+        LayoutPages();
+        if (before.Top != draft.Top || before.Folded != draft.Folded || before.Data.SideRight != draft.Data.SideRight)
+            AnimateLayout();
+        Save();
+    }
+
+    void CustomizeLayout(string first = "Toolbar")
+    {
+        if (quitting || overlay == "Customize layout") return;
+        var original = CurrentDraft();
+        var draft = original;
+        var undo = new Stack<LayoutDraft>();
+        var redo = new Stack<LayoutDraft>();
+        string area = first, selected = "", message = "";
+        var panel = GridOf(null, [Auto, Auto, Star(), Auto]);
+        bool Active() => overlay == "Customize layout" && ReferenceEquals(sheet.Child, panel) && !quitting;
+        var title = panel.Add(GridOf([Auto, Star(), Auto, Auto, Auto]));
+        title.Margin = new(22, 15, 14, 12);
+        title.Add(Icon("\uE90C", 18, Accent));
+        title.Add(Text("Customize layout", 20, Ink, true), 1).Margin = new(11, 0, 0, 0);
+        Button undoButton = null!, redoButton = null!, save = null!;
+        Grid tabs = null!;
+        StackPanel body = null!;
+        int revision = 0;
+        long lastScroll = 0;
+        undoButton = title.Add(Tool("\uE7A7", "Undo layout change  Ctrl+Z", () => History(false)), 2);
+        redoButton = title.Add(Tool("\uE7A6", "Redo layout change  Ctrl+Y", () => History(true)), 3);
+        var close = title.Add(Tool("\uE711", "Close without saving", () => { if (Active()) Dismiss(); }), 4);
+        close.Margin = new(10, 0, 0, 0);
+        tabs = panel.Add(GridOf([Star(), Star(), Star()]), 0, 1);
+        tabs.Margin = new(22, 0, 22, 0);
+        tabs.CornerRadius = new(10);
+        tabs.Background = Tile;
+        tabs.Padding = new(3);
+        tabs.ColumnSpacing = 3;
+        body = Stack(12);
+        body.Margin = new(22, 16, 22, 16);
+        var scroll = panel.Add(Scroller(body), 0, 2);
+        // Keep the preview reachable when dragging up from a scrolled palette.
+        scroll.AllowDrop = true;
+        scroll.AddHandler(UIElement.DragOverEvent, new DragEventHandler((_, e) =>
+        {
+            if (scroll.ScrollableHeight <= 0 || Environment.TickCount64 - lastScroll < 30) return;
+            double y = e.GetPosition(scroll).Y;
+            double delta = y < 28 ? -20 : y > scroll.ActualHeight - 28 ? 20 : 0;
+            if (delta == 0) return;
+            lastScroll = Environment.TickCount64;
+            scroll.ChangeView(null, Math.Clamp(scroll.VerticalOffset + delta, 0, scroll.ScrollableHeight), null, true);
+        }), true);
+        var foot = panel.Add(GridOf([Auto, Star(), Auto, Auto]), 0, 3);
+        foot.BorderBrush = Line;
+        foot.BorderThickness = new(0, 1, 0, 0);
+        foot.Padding = new(16, 12, 20, 14);
+        foot.ColumnSpacing = 8;
+        var reset = foot.Add(Clickable(Text("Restore defaults", 13, Muted, true), "Restore layout defaults",
+            () => Change(new(new(), false, false, true, false, false)), 34, false));
+        var cancel = foot.Add(LabelButton("Cancel", () => { if (Active()) Dismiss(); }), 2);
+        save = foot.Add(LabelButton("Save layout", () =>
+        {
+            if (!Active()) return;
+            Dismiss(false);
+            CommitLayout(draft);
+            if (pages.TryGetValue(Current.Id, out var page)) FocusPage(page);
+        }, true), 3);
+
+        save.Resources["ButtonBackgroundDisabled"] = Brush(0x315fbe);
+        void Change(LayoutDraft next, string pick = "")
+        {
+            if (!Active() || next == draft) return;
+            undo.Push(draft);
+            redo.Clear();
+            draft = next;
+            selected = pick;
+            message = "";
+            Render();
+        }
+        void History(bool forward)
+        {
+            if (!Active() || !(forward ? redo : undo).TryPop(out var next)) return;
+            (forward ? undo : redo).Push(draft);
+            draft = next;
+            message = selected = "";
+            Render();
+            (forward ? undoButton : redoButton).Focus(FocusState.Keyboard);
+        }
+        panel.PreviewKeyDown += (_, e) =>
+        {
+            if (KeyboardModifiers() != VirtualKeyModifiers.Control || e.Key is not (Key.Z or Key.Y)) return;
+            e.Handled = true;
+            History(e.Key == Key.Y);
+        };
+        panel.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 435;
+            reset.Padding = new(narrow ? 3 : 9, 0, narrow ? 3 : 9, 0);
+            reset.Content = Text(narrow ? "Reset" : "Restore defaults", 13, Muted, true);
+            cancel.Visible(!narrow);
+        };
+        void SelectButton(Button b, bool yes)
+        {
+            b.Background = yes ? SelectedFill : Clear;
+            b.BorderBrush = yes ? ShellEdge : Clear;
+            b.BorderThickness = new(1);
+            if (!b.IsLoaded)
+            {
+                b.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(Wash.Color);
+                b.Resources["ButtonBorderBrushPointerOver"] = new SolidColorBrush(FocusLine.Color);
+            }
+            AutomationProperties.SetItemStatus(b, yes ? "Selected" : "");
+        }
+        foreach (var (id, label, col) in new[] { ("Toolbar", "Toolbar", 0), ("Tabs", "Tabs & sidebar", 1), ("Start", "New tab page", 2) })
+        {
+            var choice = tabs.Add(Clickable(Text(label, 13, Ink, true), label, () =>
+            {
+                if (area == id || !Active()) return;
+                area = id;
+                message = selected = "";
+                scroll.ChangeView(null, 0, null, true);
+                Render();
+                RevealField(body);
+            }, 33, false), col);
+            choice.Tag = id;
+        }
+
+        // Buttons remain operable with a keyboard or a single click. Dragging
+        // uses the same transition and never exports a page title or URL.
+        void Render()
+        {
+            undoButton.IsEnabled = undo.Count > 0;
+            redoButton.IsEnabled = redo.Count > 0;
+            save.IsEnabled = draft != original;
+            save.Opacity = save.IsEnabled ? 1 : .5;
+            undoButton.Opacity = undo.Count > 0 ? 1 : .35;
+            redoButton.Opacity = redo.Count > 0 ? 1 : .35;
+            foreach (var b in tabs.Children.OfType<Button>()) SelectButton(b, (string)b.Tag == area);
+            body.Children.Clear();
+            var data = draft.Data;
+            var items = data.Items(area, Quiet).ToList();
+            int capacity = BrowserLayout.Limit(area);
+            string? moving = null;
+            int view = ++revision;
+            bool IsCurrent() => Active() && view == revision;
+            Grid Options(string name, string current, (string Key, string Label)[] options, Action<string> apply)
+            {
+                var row = GridOf([Px(134), Star()]);
+                row.Add(Text(name, 13, Ink, true));
+                var picker = row.Add(GridOf(options.Select(_ => Star()).ToArray()), 1);
+                picker.Background = Tile;
+                picker.CornerRadius = new(9);
+                picker.Padding = new(3);
+                picker.ColumnSpacing = 2;
+                foreach (var (key, label) in options)
+                {
+                    var b = picker.Add(Clickable(Text(label, 12.5, key == current ? Accent : Muted, key == current),
+                        name + " · " + label, () => { if (key != current && IsCurrent()) apply(key); }, 30, false), picker.Children.Count);
+                    b.Padding = new(3, 0, 3, 0);
+                    SelectButton(b, key == current);
+                }
+                row.SizeChanged += (_, e) =>
+                {
+                    bool small = e.NewSize.Width < 480;
+                    if (row.RowDefinitions.Count == 0) { row.RowDefinitions.Add(new() { Height = Auto }); row.RowDefinitions.Add(new() { Height = Auto }); }
+                    Grid.SetColumn(picker, small ? 0 : 1);
+                    Grid.SetRow(picker, small ? 1 : 0);
+                    Grid.SetColumnSpan(picker, small ? 2 : 1);
+                    row.RowSpacing = small ? 5 : 0;
+                };
+                body.Children.Add(row);
+                return picker;
+            }
+
+            if (area == "Toolbar")
+            {
+                string preset = data.Toolbar == null ? "Auto" :
+                    data.Toolbar.SequenceEqual(FocusBar) ? "Focus" : data.Toolbar.SequenceEqual(WorkBar) ? "Work" : "";
+                Options("Toolbar style", preset, [("Auto", "Automatic"), ("Focus", "Minimal"), ("Work", "Workspace")],
+                    key => Change(draft with { Data = data with { Toolbar = key switch { "Focus" => [.. FocusBar], "Work" => [.. WorkBar], _ => null } } }));
+                Options("Button size", draft.Compact ? "Small" : "Roomy", [("Small", "Compact"), ("Roomy", "Comfortable")],
+                    key => Change(draft with { Compact = key == "Small" }, selected));
+            }
+            else if (area == "Tabs")
+            {
+                Options("Tab position", draft.Hidden ? "" : draft.Top ? "Top" : draft.Folded ? "Compact" : data.SideRight ? "Right" : "Left",
+                    [("Left", "Left"), ("Right", "Right"), ("Top", "Top"), ("Compact", "Compact")],
+                    key => Change(draft with { Top = key == "Top", Folded = key == "Compact", Hidden = false,
+                        Data = data with { SideRight = key == "Right" || key is ("Top" or "Compact") && data.SideRight } }));
+                var pick = Options("New tab button", data.NewTab,
+                    [("Before", "Before tabs"), ("After", "After tabs"), ("Fixed", draft.Top ? "Far right" : "Pin to bottom")],
+                    key => Change(draft with { Data = data with { NewTab = key } }));
+                foreach (var b in pick.Children.OfType<Button>())
+                {
+                    string position = new[] { "Before", "After", "Fixed" }[Grid.GetColumn(b)];
+                    if (position == data.NewTab)
+                    {
+                        var content = Stack(6, true);
+                        content.Children.Add(Icon("\uE710", 12, Accent));
+                        content.Children.Add(Text(((TextBlock)b.Content).Text, 12.5, Accent, true));
+                        b.Content = content;
+                        b.CanDrag = true;
+                        b.DragStarting += (_, e) =>
+                        {
+                            if (!IsCurrent()) { e.Cancel = true; return; }
+                            moving = "placement";
+                            e.Data.RequestedOperation = DataPackageOperation.Move;
+                            e.Data.SetText("Sift New tab button");
+                        };
+                        b.DropCompleted += (_, _) => moving = null;
+                    }
+                    b.AllowDrop = true;
+                    b.DragOver += (_, e) =>
+                    {
+                        if (moving != "placement") return;
+                        Accept(e, "Move New tab");
+                        b.BorderBrush = Accent;
+                    };
+                    b.DragLeave += (_, _) => SelectButton(b, position == data.NewTab);
+                    b.Drop += (_, e) =>
+                    {
+                        if (moving != "placement" || !IsCurrent()) return;
+                        e.AcceptedOperation = DataPackageOperation.Move;
+                        e.Handled = true;
+                        moving = null;
+                        SelectButton(b, position == data.NewTab);
+                        if (position != data.NewTab) Change(draft with { Data = data with { NewTab = position } });
+                    };
+                }
+            }
+            else
+            {
+                Options("Search position", data.StartPosition, [("Upper", "Upper"), ("Center", "Center"), ("Lower", "Lower")],
+                    key => Change(draft with { Data = data with { StartPosition = key } }, selected));
+                Options("Show below", draft.Simple ? "Off" : data.StartIcons ? "Icons" : "All",
+                    [("All", "Icons & labels"), ("Icons", "Icons only"), ("Off", "Search only")],
+                    key => Change(draft with { Simple = key == "Off", Data = data with { StartIcons = key == "Icons" } }, selected));
+            }
+
+            string heading = area switch { "Toolbar" => "Toolbar preview", "Tabs" => "Sidebar shortcuts", _ => "New tab shortcuts" };
+            var info = GridOf([Star(), Auto, Auto]);
+            info.Add(Text(heading, 14, Ink, true));
+            string count = $"{items.Count} of {capacity}";
+            info.Add(Text(count, 12, Muted), 1);
+            var restore = info.Add(Clickable(Text("Reset row", 12.5, Accent, true), "Reset " + heading.ToLowerInvariant(),
+                () => { if (IsCurrent()) Change(draft with { Data = data.WithItems(area, null) }); }, 26, false), 2);
+            restore.Margin = new(10, 0, 0, 0);
+            restore.IsEnabled = area switch { "Toolbar" => data.Toolbar != null, "Tabs" => data.Footer != null, _ => data.Start != null };
+            body.Children.Add(info);
+
+            var preview = GridOf(null, [Auto, Auto]);
+            preview.CornerRadius = new(12);
+            preview.Margin = new(0, -7, 0, 0);
+            preview.Background = SideFill;
+            preview.BorderBrush = Line;
+            preview.BorderThickness = new(1);
+            var lane = GridOf([Star(), Auto]);
+            var rowView = preview.Add(Scroller(lane, true));
+            lane.MinWidth = area == "Toolbar" ? 32 * items.Count + 112 : 32 * items.Count + 24;
+            rowView.SizeChanged += (_, e) => lane.Width = Math.Max(lane.MinWidth, e.NewSize.Width);
+            lane.Padding = new(12, 10, 12, 10);
+            var slots = lane.Add(GridOf(items.Select(id => Star(id == "address" ? 3.2 : 1)).ToArray()));
+            slots.ColumnSpacing = 4;
+            slots.Height = 42;
+            var controls = new List<Button>();
+            if (area == "Toolbar") lane.Add(Icon("\uE712", 17, Muted), 1).Margin = new(10, 0, 1, 0);
+            if (items.Count == 0) slots.Add(Text("Drop a button here", 13, Accent, true)).HorizontalAlignment = H.Center;
+            var marker = lane.Add(new Border { Width = 3, Height = 33, CornerRadius = new(2), Background = Accent,
+                HorizontalAlignment = H.Left, IsHitTestVisible = false, Visibility = Visibility.Collapsed });
+            var operations = preview.Add(GridOf([Star(), Auto, Auto, Auto]), 0, 1);
+            operations.Background = Tile;
+            operations.BorderThickness = new(0, 1, 0, 0);
+            operations.BorderBrush = Line;
+            operations.Padding = new(13, 5, 9, 5);
+            operations.ColumnSpacing = 3;
+            var hint = operations.Add(Text("", 12.5, Muted));
+            AutomationProperties.SetLiveSetting(hint, AutomationLiveSetting.Polite);
+            Button left = null!, right = null!, remove = null!;
+            left = operations.Add(Tool("\uE76B", "Move left", () => Move(-1)), 1);
+            right = operations.Add(Tool("\uE76C", "Move right", () => Move(1)), 2);
+            remove = operations.Add(Tool("\uE74D", "Remove from row", () => Place(selected, -1)), 3);
+
+            void SelectItem(string id, bool focus = false)
+            {
+                selected = id;
+                int index = items.IndexOf(id);
+                for (int i = 0; i < controls.Count; i++)
+                {
+                    bool chosen = index == i;
+                    var button = controls[i];
+                    button.Background = chosen || items[i] == "address" ? Ground : Clear;
+                    button.BorderBrush = chosen ? Accent : items[i] == "address" ? ShellEdge : Clear;
+                    AutomationProperties.SetItemStatus(button, chosen ? "Selected" : "");
+                    if (chosen && focus) button.Focus(FocusState.Keyboard);
+                }
+                left.IsEnabled = index > 0;
+                right.IsEnabled = index >= 0 && index + 1 < items.Count;
+                remove.IsEnabled = index >= 0 && id != "address";
+                left.Opacity = left.IsEnabled ? 1 : .35;
+                right.Opacity = right.IsEnabled ? 1 : .35;
+                remove.Opacity = remove.IsEnabled ? 1 : .35;
+                hint.Foreground = message == "" ? Muted : Accent;
+                hint.Text = message != "" ? message : index < 0 ? "Drag to arrange or select a button to move it." :
+                    id == "address" ? "Address  ·  Always available on pages" : $"{LayoutInfo(id).Label}  ·  {index + 1} of {items.Count}";
+            }
+            void Swap(string id, string target)
+            {
+                var next = data.Replace(area, Quiet, id, target);
+                if (next == data)
+                {
+                    message = "Select a button to replace or drag onto one.";
+                    SelectItem(selected);
+                }
+                else Change(draft with { Data = next, Simple = area == "Start" ? false : draft.Simple }, id);
+            }
+            void Place(string id, int gap)
+            {
+                if (!IsCurrent() || id == "") return;
+                var next = data.Place(area, Quiet, id, gap);
+                if (next == data)
+                {
+                    if (!items.Contains(id) && items.Count == capacity)
+                    {
+                        Swap(id, selected);
+                    }
+                    else SelectItem(id);
+                    return;
+                }
+                string pick = gap < 0 ? "" : id;
+                Change(draft with { Data = next, Simple = area == "Start" ? false : draft.Simple }, pick);
+            }
+            void Move(int offset)
+            {
+                int index = items.IndexOf(selected);
+                if (index < 0 || index + offset < 0 || index + offset >= items.Count) return;
+                Place(selected, index + (offset > 0 ? 2 : -1));
+            }
+
+            void DragSource(Button b, string id)
+            {
+                b.CanDrag = true;
+                b.DragStarting += (_, e) =>
+                {
+                    if (!IsCurrent()) { e.Cancel = true; return; }
+                    moving = id;
+                    e.Data.RequestedOperation = DataPackageOperation.Move;
+                    e.Data.SetText("Sift layout button");
+                    message = items.Contains(id) && id != "address" ? "Drop below to remove" : "Drop in the preview to place";
+                    SelectItem(items.Contains(id) ? id : "");
+                    b.Opacity = .55;
+                };
+                b.DropCompleted += (_, _) =>
+                {
+                    b.Opacity = 1;
+                    moving = null;
+                    if (!IsCurrent()) return;
+                    marker.Visible(false);
+                    preview.BorderBrush = Line;
+                    message = "";
+                    SelectItem(selected);
+                };
+            }
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                string id = items[i];
+                var (label, glyph) = LayoutInfo(id);
+                var group = Stack(7, true);
+                group.Children.Add(Icon(glyph, 15, id == "address" ? Muted : Ink));
+                var caption = Text(label, 12.5, Muted, id == "address");
+                group.Children.Add(caption);
+                var b = slots.Add(Clickable(group, "Arrange " + label, () => { if (IsCurrent()) { message = ""; SelectItem(id); } }, 38), i);
+                b.BorderThickness = new(1.5);
+                b.Resources["ButtonBorderBrushPointerOver"] = new SolidColorBrush(FocusLine.Color);
+                b.Padding = new(0);
+                b.CornerRadius = new(9);
+                caption.Visible(false);
+                b.SizeChanged += (_, e) => caption.Visible((area != "Toolbar" || id == "address") &&
+                    e.NewSize.Width >= (label.Length * 7 + 39));
+                b.PreviewKeyDown += (_, e) =>
+                {
+                    if (!IsCurrent()) return;
+                    if (e.Key == Key.Delete && id != "address") { e.Handled = true; Place(id, -1); }
+                    else if (e.Key is Key.Left or Key.Right && KeyboardModifiers() == VirtualKeyModifiers.Control)
+                    {
+                        e.Handled = true;
+                        selected = id;
+                        Move(e.Key == Key.Left ? -1 : 1);
+                    }
+                };
+                controls.Add(b);
+                DragSource(b, id);
+            }
+            SelectItem(selected);
+            body.Children.Add(preview);
+            int FindGap(DragEventArgs e)
+            {
+                double x = e.GetPosition(slots).X;
+                for (int i = 0; i < controls.Count; i++)
+                {
+                    var b = controls[i];
+                    if (x < b.TransformToVisual(slots).TransformPoint(default).X + b.ActualWidth / 2) return i;
+                }
+                return controls.Count;
+            }
+            string UnderPointer(DragEventArgs e)
+            {
+                for (int i = 0; i < controls.Count; i++)
+                {
+                    var b = controls[i];
+                    var point = e.GetPosition(b);
+                    if (items[i] != "address" && point.X >= 0 && point.X <= b.ActualWidth &&
+                        point.Y >= 0 && point.Y <= b.ActualHeight) return items[i];
+                }
+                return "";
+            }
+            static void Accept(DragEventArgs e, string caption)
+            {
+                e.AcceptedOperation = DataPackageOperation.Move;
+                e.DragUIOverride.Caption = caption;
+                e.Handled = true;
+            }
+            lane.Background = Clear;
+            lane.AllowDrop = true;
+            lane.DragOver += (_, e) =>
+            {
+                if (moving == null || moving == "placement" || !IsCurrent()) return;
+                if (items.Count >= capacity && !items.Contains(moving))
+                {
+                    string target = UnderPointer(e);
+                    if (target != selected || message.Length == 0)
+                    {
+                        message = target == "" ? "Drop on a button to replace it." : "Replace " + LayoutInfo(target).Label;
+                        SelectItem(target);
+                    }
+                    if (target != "") Accept(e, message);
+                    else e.Handled = true;
+                    return;
+                }
+                if (rowView.ScrollableWidth > 0 && Environment.TickCount64 - lastScroll > 30)
+                {
+                    double mx = e.GetPosition(rowView).X;
+                    double dx = mx < 22 ? -15 : mx > rowView.ActualWidth - 22 ? 15 : 0;
+                    if (dx != 0)
+                    {
+                        lastScroll = Environment.TickCount64;
+                        rowView.ChangeView(Math.Clamp(rowView.HorizontalOffset + dx, 0, rowView.ScrollableWidth), null, null, true);
+                    }
+                }
+                int gap = FindGap(e);
+                double x = gap == controls.Count && gap > 0 ? slots.ActualWidth - 3 :
+                    gap == 0 ? 0 : controls[gap].TransformToVisual(slots).TransformPoint(default).X - 3;
+                marker.Margin = new(Math.Max(0, x), 0, 0, 0);
+                marker.Visible(true);
+                preview.BorderBrush = Accent;
+                Accept(e, "Place " + LayoutInfo(moving).Label);
+            };
+            lane.DragLeave += (_, _) => { marker.Visible(false); preview.BorderBrush = Line; };
+            lane.Drop += (_, e) =>
+            {
+                if (moving == null || moving == "placement" || !IsCurrent()) return;
+                var id = moving;
+                moving = null;
+                marker.Visible(false);
+                preview.BorderBrush = Line;
+                e.AcceptedOperation = DataPackageOperation.Move;
+                e.Handled = true;
+                if (!items.Contains(id) && items.Count == capacity) Swap(id, UnderPointer(e));
+                else Place(id, FindGap(e));
+            };
+
+            var available = Stack(8);
+            available.Background = Clear;
+            var header = GridOf([Auto, Star()]);
+            header.Add(Text("Available buttons", 14, Ink, true));
+            var help = header.Add(Text(items.Count == capacity ? "Drop on a button to replace it" :
+                "Click to add or drag into the preview", 12, Muted), 1);
+            help.HorizontalAlignment = H.Right;
+            header.SizeChanged += (_, e) => help.Visible(e.NewSize.Width >= 410);
+            available.Children.Add(header);
+            var pool = GridOf();
+            pool.ColumnSpacing = pool.RowSpacing = 6;
+            void ArrangePool(int cols)
+            {
+                if (pool.ColumnDefinitions.Count == cols) return;
+                pool.ColumnDefinitions.Clear();
+                pool.RowDefinitions.Clear();
+                for (int i = 0; i < cols; i++) pool.ColumnDefinitions.Add(new() { Width = Star() });
+                for (int i = 0; i < pool.Children.Count; i++)
+                {
+                    if (i % cols == 0) pool.RowDefinitions.Add(new() { Height = Auto });
+                    Grid.SetColumn((FrameworkElement)pool.Children[i], i % cols);
+                    Grid.SetRow((FrameworkElement)pool.Children[i], i / cols);
+                }
+            }
+            foreach (string id in BrowserLayout.Allowed(area).Except(items))
+            {
+                var (label, glyph) = LayoutInfo(id);
+                var content = GridOf([Px(20), Star(), Auto]);
+                content.ColumnSpacing = 7;
+                content.Add(Icon(glyph, 14, Muted));
+                content.Add(Text(label, 12.5), 1);
+                content.Add(Icon("\uE700", 10, Faint), 2);
+                var b = Clickable(content, "Add " + label, () => Place(id, items.Count), 37, false);
+                b.Padding = new(7, 0, 7, 0);
+                b.Background = Ground;
+                b.HorizontalContentAlignment = H.Stretch;
+                b.BorderThickness = new(1);
+                b.BorderBrush = Line;
+                b.CornerRadius = new(9);
+                b.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(Tile.Color);
+                b.Resources["ButtonBorderBrushPointerOver"] = new SolidColorBrush(FocusLine.Color);
+                DragSource(b, id);
+                pool.Children.Add(b);
+            }
+            ArrangePool(5);
+            pool.SizeChanged += (_, e) => ArrangePool(Math.Clamp((int)(e.NewSize.Width / 138), 1, 5));
+            available.Children.Add(pool);
+            body.Children.Add(available);
+            available.AllowDrop = operations.AllowDrop = true;
+            foreach (var target in new FrameworkElement[] { available, operations })
+            {
+                target.DragOver += (_, e) =>
+                {
+                    if (moving == null || moving == "address" || !items.Contains(moving)) return;
+                    Accept(e, "Remove " + LayoutInfo(moving).Label);
+                    remove.Background = Wash;
+                };
+                target.DragLeave += (_, _) => remove.Background = Clear;
+                target.Drop += (_, e) =>
+                {
+                    if (moving == null || moving == "address" || !items.Contains(moving)) return;
+                    string id = moving;
+                    moving = null;
+                    e.AcceptedOperation = DataPackageOperation.Move;
+                    e.Handled = true;
+                    Place(id, -1);
+                };
+            }
+            string note = area switch
+            {
+                "Toolbar" => "Page controls appear when browsing. The menu stays on the right, even in a narrow window.",
+                "Tabs" => "Drag the + between positions or choose one. Sidebar shortcuts appear in the left and right layouts.",
+                _ => "Private tabs hide bookmarks and history. Narrow windows use icons to keep the search field clear."
+            };
+            body.Children.Add(Prose(note, 12));
+            if (selected.Length > 0 && items.Contains(selected))
+            {
+                var moved = controls[items.IndexOf(selected)];
+                if (MotionEnabled) OpacityIn(moved, .68f, 100);
+                DispatcherQueue.TryEnqueue(() => { if (IsCurrent() && moved.IsLoaded) moved.Focus(FocusState.Programmatic); });
+            }
+        }
+        Render();
+        Pop("Customize layout", panel, tabs.Children.OfType<Button>().First(b => (string)b.Tag == area));
+    }
+
+    static readonly string[] FocusBar = ["sidebar", "back", "address", "new"];
+    static readonly string[] WorkBar = ["sidebar", "back", "forward", "reload", "new", "address", "split",
+        "search", "bookmark", "downloads", "extensions", "profiles"];
+}

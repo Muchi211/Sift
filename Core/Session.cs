@@ -174,6 +174,7 @@ public sealed class Session
     }
     public bool YouTubeProtection { get; set; } = true;
     public bool Quiet { get; set; } = true;
+    public BrowserLayout Layout { get; set; } = new();
     public bool SidebarHidden { get; set; }
     public bool CustomStartColor { get; set; }
     public bool CompactControls { get; set; } = true;
@@ -254,6 +255,8 @@ public sealed class Session
             if (repaired) s.Normalize();
         }
         ProfileDefaultsVersion = Math.Max(ProfileDefaultsVersion, 1);
+        Layout ??= new();
+        Layout.Normalize();
         if (!Navigation.Web(HomePage)) HomePage = "";
         HaramBlurId ??= "";
         ExtensionId ??= "";

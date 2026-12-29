@@ -185,12 +185,12 @@ internal sealed partial class BrowserWindow
         {
             // Commit the new layout synchronously. Only the toggle moves,
             // so a live website never slides out from under a click.
-            Shift(layoutToggle, 4, 0, Curve.Fold);
+            Shift(layoutToggle, state.Layout.SideRight ? -4 : 4, 0, Curve.Fold);
             return;
         }
         UIElement bar = state.TopTabs ? strip : side;
         OpacityIn(bar, .72f, 115);
-        Shift(bar, state.TopTabs ? 0 : -14, state.TopTabs ? -7 : 0, Curve.Fold);
+        Shift(bar, state.TopTabs ? 0 : state.Layout.SideRight ? 14 : -14, state.TopTabs ? -7 : 0, Curve.Fold);
     }
     void RevealField(UIElement element)
     {

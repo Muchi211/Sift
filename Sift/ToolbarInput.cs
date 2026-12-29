@@ -19,10 +19,7 @@ internal sealed partial class BrowserWindow
             SetTitleBar(drag);
             captionInput = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
             foreach (var control in head.Children.OfType<Button>().Append(location).Append(copyLink))
-            {
-                control.SizeChanged += (_, _) => QueueToolbarInput();
-                control.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => QueueToolbarInput());
-            }
+                WatchToolbarInput(control);
             head.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => QueueToolbarInput());
             head.SizeChanged += (_, _) => QueueToolbarInput();
             root.Loaded += (_, _) =>
@@ -32,6 +29,12 @@ internal sealed partial class BrowserWindow
             };
         }
         catch { UseStandardCaption(); }
+    }
+    void WatchToolbarInput(Button control)
+    {
+        if (captionInput == null) return;
+        control.SizeChanged += (_, _) => QueueToolbarInput();
+        control.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => QueueToolbarInput());
     }
     void UseStandardCaption()
     {

@@ -23,7 +23,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Sift.ico</ApplicationIcon>
     <AssemblyName>Sift</AssemblyName>
-    <Version>0.9.2</Version>
+    <Version>0.9.3</Version>
     <Description>Independent Windows adaptation of Search by Office Commun</Description>
     <Product>Sift Browser</Product>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>

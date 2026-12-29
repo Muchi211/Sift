@@ -63,6 +63,12 @@ internal sealed partial class BrowserWindow
                 await TestMusicEngine(Verify);
                 return;
             }
+            if (Environment.GetEnvironmentVariable("SIFT_TEST_LAYOUT") == "1")
+            {
+                ChooseAppearance("Light");
+                await LayoutTests(Verify);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("SIFT_TEST_WEBVIEW") == "1")
             {
                 App.TraceCheck("Runtime " + CoreWebView2Environment.GetAvailableBrowserVersionString());
@@ -153,6 +159,7 @@ internal sealed partial class BrowserWindow
             root.UpdateLayout();
             Verify("Restore sidebar preserves width and field", !HiddenColumn && side.Visibility == Visibility.Visible &&
                 Math.Abs(stage.ActualWidth - oldPageWidth) < 1 && pages[Current.Id].Input == beforeFold);
+            await LayoutTests(Verify);
             await TabTests(Verify);
             await WorkbenchTests(Verify);
             await MenuTests(Verify);
@@ -454,7 +461,7 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 9, 2));
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 9, 3));
             {
                 var originalTab = Current;
                 NoteRelease(InstalledVersion);

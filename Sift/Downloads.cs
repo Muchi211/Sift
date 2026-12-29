@@ -29,7 +29,9 @@ internal sealed partial class BrowserWindow
             if (icon.Glyph != glyph) icon.Glyph = glyph;
             icon.Foreground = confirmed ? Good : active > 0 ? Accent : Muted;
         }
-        downloadButton.Visible(root.ActualWidth >= 635 && (!Quiet || active > 0 || confirmed));
+        // A custom toolbar owns visibility even on asynchronous completion.
+        if (state.Layout.Toolbar == null)
+            downloadButton.Visible(root.ActualWidth >= 635 && (!Quiet || active > 0 || confirmed));
         Name(downloadButton, confirmed ? "Download complete  ·  Ctrl+J" :
             active == 0 ? "Downloads  Ctrl+J" : $"Downloads  ·  {active} active  ·  Ctrl+J");
     }

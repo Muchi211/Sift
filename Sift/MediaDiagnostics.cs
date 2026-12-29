@@ -91,6 +91,22 @@ internal sealed partial class BrowserWindow
                     await Navigate(page, url, true);
                     for (int i = 0; i < 100 && (page.Loading || !videoBlocked || !imageBlocked); i++) await Task.Delay(40);
                     string label = priv ? "Private" : "Regular";
+                    var prior = CurrentDraft();
+                    try
+                    {
+                        var testBar = prior.Data with { Toolbar = ["new", "address", "history", "reload", "nomusic"], SideRight = true };
+                        CommitLayout(prior with { Data = testBar, Top = false, Folded = false, Hidden = false });
+                        await Task.Delay(180);
+                        root.UpdateLayout();
+                        check(label + " live page keeps its origin and custom buttons", Current == tab && page.Core == core &&
+                            location is { IsLoaded: true, Visibility: Visibility.Visible, ActualWidth: > 45 } &&
+                            AutomationProperties.GetName(location).Contains(host) &&
+                            ToolbarExtra("new") is { IsLoaded: true, ActualWidth: > 20, Visibility: Visibility.Visible } &&
+                            ToolbarExtra("nomusic") is { Visibility: Visibility.Visible } &&
+                            ToolbarExtra("history")?.Visibility == (priv ? Visibility.Collapsed : Visibility.Visible) &&
+                            Grid.GetColumn(side) == 1 && Grid.GetColumn(stage) == 0);
+                    }
+                    finally { CommitLayout(prior); }
                     // Simulate the playback notification without depending on an audio device.
                     // The controller and the mute/unmute operations below are real.
                     page.Playing = true;

@@ -1,3 +1,5 @@
+using Windows.ApplicationModel.DataTransfer;
+
 namespace Sift;
 
 internal sealed partial class BrowserWindow
@@ -127,46 +129,76 @@ internal sealed partial class BrowserWindow
         return title;
     }
 
-    StackPanel StartTools(PageState page, Grid frame)
+    StackPanel StartTools(PageState page, FrameworkElement frame)
     {
-        var tools = Stack(4, true);
-        tools.Margin = new(0, 14, 0, 0);
+        bool quiet = Quiet, iconsOnly = state.Layout.StartIcons;
+        var tools = Stack(quiet ? 4 : 12, true);
         tools.HorizontalAlignment = H.Center;
-        var labels = new List<TextBlock>(4);
-        void ToolLink(string glyph, string label, string keys, Action open)
+        var items = new List<(Button Button, StackPanel Group, TextBlock? Label)>(6);
+        double wide = 0;
+        foreach (var id in state.Layout.Items("Start", quiet))
         {
-            var group = Stack(7, true);
-            var symbol = Icon(glyph, 15, Muted);
-            group.Children.Add(symbol);
-            var text = Text(label, 12.5, Muted);
-            labels.Add(text);
-            group.Children.Add(text);
-            var item = Clickable(group, label + "  " + keys, () =>
+            if (page.Tab.Private && id is ("bookmarks" or "history")) continue;
+            var (label, glyph) = LayoutInfo(id);
+            string hint = id switch
             {
-                if (page.Disposed || !page.Tab.IsBlank) return;
+                "bookmarks" => "  Ctrl+Shift+B", "history" => "  Ctrl+H",
+                "downloads" => "  Ctrl+J", "open" => "  Ctrl+O",
+                "new" => "  Ctrl+T", "private" => "  Ctrl+Shift+N",
+                "search" => "  Ctrl+K", "settings" => "  Ctrl+,",
+                "extensions" => "  Ctrl+Shift+E", _ => ""
+            };
+            var group = Stack(7, true);
+            var symbol = Icon(glyph, quiet ? 15 : 14, Muted);
+            group.Children.Add(symbol);
+            TextBlock? text = null;
+            if (!iconsOnly)
+            {
+                text = Text(label, 12.5, Muted);
+                text.HorizontalAlignment = H.Center;
+                group.Children.Add(text);
+                wide += 42 + 7 * label.Length + tools.Spacing;
+            }
+            Button item = null!;
+            item = Clickable(group, label + hint, () =>
+            {
+                if (page.Disposed || !page.Tab.IsBlank || !item.IsLoaded) return;
                 FocusPane(page.Tab);
-                if (Current == page.Tab) open();
-            }, 32);
-            item.CornerRadius = new(9);
+                if (Current == page.Tab) RunLayoutAction(id, item);
+            }, quiet ? 32 : 34);
+            item.CornerRadius = new(quiet ? 9 : 11);
             item.Padding = new(10, 0, 10, 0);
-            item.Resources["ButtonBackgroundPointerOver"] = Brush(0x708299, 26);
+            item.Resources["ButtonBackgroundPointerOver"] = quiet ? Brush(0x708299, 26) : Ground;
             LiftOnHover(item, symbol);
             PressFeedback(item);
             tools.Children.Add(item);
+            items.Add((item, group, text));
         }
-        if (!page.Tab.Private)
-        {
-            ToolLink("\uE734", "Bookmarks", "Ctrl+Shift+B", () => ShowPanel("Bookmarks"));
-            ToolLink("\uE81C", "History", "Ctrl+H", () => ShowPanel("History"));
-        }
-        ToolLink("\uE896", "Downloads", "Ctrl+J", ShowDownloads);
-        ToolLink("\uE838", "Open file", "Ctrl+O", ChooseFiles);
-        // The panel stretches to the available width even in a split. Observe
-        // that parent, not the labels' own size, to avoid layout oscillation.
+        if (items.Count == 0) { tools.Visible(false); return tools; }
+        if (quiet) tools.Margin = new(0, 14, 0, 0);
+        // Keep the chosen actions reachable in split panes. Labelled tools
+        // stack their captions before falling back to just icons and tooltips.
+        (bool Stacked, bool Icons, double Pad)? previous = null;
         frame.SizeChanged += (_, e) =>
         {
-            bool show = e.NewSize.Width >= (page.Tab.Private ? 242 : 462);
-            foreach (var label in labels) label.Visible(show);
+            double width = e.NewSize.Width;
+            bool stacked = !iconsOnly && width < wide && width >= 84 * items.Count;
+            bool icons = iconsOnly || (width < wide && !stacked);
+            tools.Visible(width >= 25 * items.Count && (!quiet || e.NewSize.Height >= 160));
+            double pad = stacked ? 1 : icons ? Math.Clamp(Math.Floor((width / items.Count - 20) * .5), 2, 10) : 10;
+            if (previous == (stacked, icons, pad)) return;
+            previous = (stacked, icons, pad);
+            tools.Spacing = stacked ? 2 : icons ? 3 : quiet ? 4 : 12;
+            foreach (var (button, group, label) in items)
+            {
+                button.Padding = new(pad, 0, pad, 0);
+                button.Height = stacked ? 48 : quiet ? 32 : 34;
+                group.Orientation = stacked ? Orientation.Vertical : Orientation.Horizontal;
+                group.Spacing = stacked ? 4 : 7;
+                if (label == null) continue;
+                label.Visible(!icons);
+                label.MaxWidth = stacked ? 78 : double.PositiveInfinity;
+            }
         };
         return tools;
     }
@@ -256,16 +288,27 @@ internal sealed partial class BrowserWindow
             body.Children.Add(Prose("Regular tabs use this background. Private tabs use Lilac or Plain and never show shortcuts.", 12));
         body.Children.Add(ChoiceButton("Layout", ["Essentials", "Search only"], state.SimpleStart ? "Search only" : "Essentials",
             choice => { state.SimpleStart = choice == "Search only"; SaveChoices(); }));
+        body.Children.Add(RowLink("\uE90C", "Customize layout", "Search and tools", () => CustomizeLayout("Start")));
         if (!state.SimpleStart && !Current.Private)
         {
             body.Children.Add(Rule());
             body.Children.Add(Text("Website shortcuts", 14, Ink, true));
-            body.Children.Add(Prose("Keep up to six links on this profile’s regular start page. Right-click a shortcut to edit or remove it.", 12));
+            body.Children.Add(Prose("Keep up to six sites here. Drag shortcuts on a new tab to reorder them or use the arrows below.", 12));
             foreach (var link in state.Shortcuts)
             {
-                var row = GridOf([Star(), Auto]);
+                var row = GridOf([Star(), Auto, Auto, Auto]);
                 row.Add(RowLink("\uE70F", link.Title, "", () => ShortcutEditor(link)));
-                row.Add(Tool("\uE711", "Remove " + link.Title, () => { state.Shortcuts.Remove(link); SaveChoices(); }), 1);
+                if (state.Shortcuts.Count > 1)
+                {
+                    int index = state.Shortcuts.IndexOf(link);
+                    void Move(int target)
+                    {
+                        if (MoveStartShortcut(link, target)) ShowStartOptions();
+                    }
+                    row.Add(Tool("\uE70E", "Move " + link.Title + " up", () => Move(index - 1), 28, 12), 1).IsEnabled = index > 0;
+                    row.Add(Tool("\uE70D", "Move " + link.Title + " down", () => Move(index + 1), 28, 12), 2).IsEnabled = index + 1 < state.Shortcuts.Count;
+                }
+                row.Add(Tool("\uE711", "Remove " + link.Title, () => { state.Shortcuts.Remove(link); SaveChoices(); }), 3);
                 body.Children.Add(row);
             }
             if (state.Shortcuts.Count < 6)
@@ -275,6 +318,18 @@ internal sealed partial class BrowserWindow
                 choice => { state.ShowRecent = choice != "Off"; SaveChoices(); }));
         }
         Pop("Start page", panel, close);
+    }
+
+    bool MoveStartShortcut(Link link, int target)
+    {
+        int from = state.Shortcuts.IndexOf(link);
+        if (quitting || Current.Private || state.SimpleStart || from < 0 || from == target ||
+            target < 0 || target >= state.Shortcuts.Count) return false;
+        state.Shortcuts.RemoveAt(from);
+        state.Shortcuts.Insert(target, link);
+        Save();
+        RefreshBlanks();
+        return true;
     }
 
     void StartLinks(StackPanel defaults, FrameworkElement center, PageState page)
@@ -287,9 +342,16 @@ internal sealed partial class BrowserWindow
             links.AddRange(state.Bookmarks.Concat(state.History).Where(l => seen.Add(Navigation.Host(l.Url))).Take(6 - links.Count));
         }
         if (links.Count == 0) return;
-        var row = Stack(6, true);
+        var row = GridOf();
+        row.ColumnSpacing = row.RowSpacing = 6;
         row.Margin = new(0, 12, 0, 0);
         row.HorizontalAlignment = H.Center;
+        // The payload contains only a marker. The source lives on this row
+        // so another window or an external drag cannot edit the profile.
+        const string format = "application/x-sift-start-shortcut";
+        Link? moving = null;
+        bool Live() => !quitting && !page.Disposed && page.Tab.IsBlank && !page.Tab.Private &&
+            row.IsLoaded && !state.SimpleStart && overlay == null;
         foreach (var link in links)
         {
             var content = Stack(7);
@@ -310,14 +372,59 @@ internal sealed partial class BrowserWindow
             button.Padding = new(2);
             PressFeedback(button);
             LiftOnHover(button, badge);
+            if (state.Shortcuts.Count > 1 && state.Shortcuts.Contains(link))
+            {
+                button.CanDrag = true;
+                button.AllowDrop = true;
+                button.DragStarting += (_, e) =>
+                {
+                    if (!Live() || !state.Shortcuts.Contains(link)) { e.Cancel = true; return; }
+                    moving = link;
+                    e.Data.RequestedOperation = DataPackageOperation.Move;
+                    e.Data.SetData(format, "move");
+                    button.Opacity = .5;
+                };
+                button.DragOver += (_, e) =>
+                {
+                    if (!Live() || moving == null || moving == link || !e.DataView.Contains(format)) return;
+                    e.Handled = true;
+                    e.AcceptedOperation = DataPackageOperation.Move;
+                    e.DragUIOverride.Caption = "Move shortcut";
+                    badge.BorderBrush = Accent;
+                    badge.BorderThickness = new(2);
+                };
+                void ClearTarget()
+                {
+                    badge.BorderBrush = Line;
+                    badge.BorderThickness = new(1);
+                }
+                button.DragLeave += (_, _) => ClearTarget();
+                button.Drop += (_, e) =>
+                {
+                    ClearTarget();
+                    if (!Live() || moving == null || !e.DataView.Contains(format)) return;
+                    e.Handled = true;
+                    var source = moving;
+                    moving = null;
+                    FocusPane(page.Tab);
+                    if (Current == page.Tab && MoveStartShortcut(source, state.Shortcuts.IndexOf(link)))
+                        e.AcceptedOperation = DataPackageOperation.Move;
+                };
+                button.DropCompleted += (_, _) => { moving = null; button.Opacity = 1; };
+            }
             button.RightTapped += (_, e) =>
             {
                 e.Handled = true;
+                if (!Live()) return;
+                FocusPane(page.Tab);
                 var menu = new SiftMenu();
                 menu.Option("Open in new tab", () => NewTab(link.Url, false), "\uE710");
                 menu.Option("Open in private tab", () => NewTab(link.Url, true), "\uE72E");
                 if (state.Shortcuts.Contains(link))
                 {
+                    int index = state.Shortcuts.IndexOf(link);
+                    if (index > 0) menu.Option("Move left", () => MoveStartShortcut(link, index - 1), "\uE72B");
+                    if (index + 1 < state.Shortcuts.Count) menu.Option("Move right", () => MoveStartShortcut(link, index + 1), "\uE72A");
                     menu.Option("Edit shortcut", () => ShortcutEditor(link), "\uE70F");
                     menu.Option("Remove shortcut", () => { state.Shortcuts.Remove(link); Save(true); RefreshBlanks(); }, "\uE711");
                 }
@@ -330,11 +437,34 @@ internal sealed partial class BrowserWindow
             };
             row.Children.Add(button);
         }
-        center.SizeChanged += (_, e) =>
+        // Wrap rather than silently dropping saved links in narrow split views.
+        // Each 88 px tile spans two half columns, so even an odd last row can
+        // sit on the centre line without changing keyboard or drag order.
+        int columns = 0;
+        void Arrange(double width)
         {
-            // The sixth tile fits the 560 px field. There are only five gaps.
-            for (int i = 0; i < row.Children.Count; i++) row.Children[i].Visible((i + 1) * 88 + i * row.Spacing <= e.NewSize.Width);
-        };
+            row.Visible(width >= 88);
+            int slots = Math.Clamp((int)((width + 6) / 94), 1, links.Count);
+            int rows = (links.Count + slots - 1) / slots;
+            int perRow = (links.Count + rows - 1) / rows;
+            if (perRow == columns) return;
+            columns = perRow;
+            row.ColumnDefinitions.Clear();
+            row.RowDefinitions.Clear();
+            for (int i = 0; i < columns * 2; i++) row.ColumnDefinitions.Add(new() { Width = Px(41) });
+            for (int i = 0; i < rows; i++) row.RowDefinitions.Add(new() { Height = Auto });
+            for (int i = 0; i < links.Count; i++)
+            {
+                int y = i / columns;
+                int shift = Math.Max(0, (y + 1) * columns - links.Count);
+                var tile = (Button)row.Children[i];
+                Grid.SetRow(tile, y);
+                Grid.SetColumn(tile, (i % columns) * 2 + shift);
+                Grid.SetColumnSpan(tile, 2);
+            }
+        }
+        Arrange(AddressWidth);
+        center.SizeChanged += (_, e) => Arrange(e.NewSize.Width);
         defaults.Children.Add(row);
     }
 }

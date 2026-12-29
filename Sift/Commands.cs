@@ -19,6 +19,7 @@ internal sealed partial class BrowserWindow
     bool QueueShortcut(Key key, VirtualKeyModifiers modifiers)
     {
         if (quitting || !shortcuts.TryGetValue((key, modifiers), out var action)) return false;
+        if (overlay == "Customize layout" && key != Key.Escape) return true;
         // Let the key event unwind before removing a focused control or WebView.
         return DispatcherQueue.TryEnqueue(() =>
         {
@@ -51,6 +52,7 @@ internal sealed partial class BrowserWindow
             keys.Add((label, text));
         }
         Bind(Key.F, alt, MainMenu, "Browser menu");
+        Bind(Key.L, ctrl | alt, () => CustomizeLayout("Toolbar"), "Customize layout");
         Bind(Key.F10, 0, MainMenu);
         Bind(Key.E, ctrl | shift, ShowAddons, "Manage extensions");
         Bind(Key.F, ctrl | alt, ShowNoMusic, "NoMusic");

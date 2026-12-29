@@ -3,17 +3,28 @@ namespace Sift;
 internal sealed partial class BrowserWindow
 {
     readonly Microsoft.UI.Xaml.Media.Imaging.BitmapImage NewTabMark = new(new Uri("ms-appx:///SiftMark.png"));
+    double StartFraction(bool quiet) => state.Layout.StartPosition switch
+    {
+        "Upper" => .24,
+        "Lower" => .70,
+        _ => quiet ? .50 : .41
+    };
     void Blank(PageState p)
     {
-        if (p.Input != null) p.Draft = p.Input.Text;
+        var previousInput = p.Input;
+        if (previousInput != null) p.Draft = previousInput.Text;
+        int caret = previousInput?.SelectionStart ?? p.Draft.Length;
+        int selected = previousInput?.SelectionLength ?? 0;
         p.FirstBookmark = state.Bookmarks.FirstOrDefault();
         p.FirstVisit = state.History.FirstOrDefault();
         if (Quiet)
         {
             AddressField(p.Tab, false, p);
+            if (previousInput != null) p.Input?.Select(caret, selected);
             return;
         }
-        var wrap = GridOf(null, [Star(.82), Auto, Star(1.18)]);
+        double split = StartFraction(false);
+        var wrap = GridOf(null, [Star(split), Auto, Star(1 - split)]);
         wrap.Background = p.Tab.Private ? privateFill : startFill;
         var center = Stack(9);
         center.MaxWidth = 620;
@@ -41,6 +52,7 @@ internal sealed partial class BrowserWindow
         foreach (string res in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBorderBrushFocused", "TextControlBorderBrushPointerOver", "TextControlBorderBrush" })
             input.Resources[res] = Clear;
         p.Input = input;
+        if (previousInput != null) input.Select(caret, selected);
         Name(input, "Search or enter an address", false);
         var enter = bar.Add(Tool("\uE72A", "Open  Enter", () => { FocusPane(p.Tab); Go(input.Text); }, 32), 2);
         enter.CornerRadius = new(16);
@@ -85,31 +97,13 @@ internal sealed partial class BrowserWindow
         var below = Stack(8);
         below.Margin = new(0, 13, 0, 0);
         below.Children.Add(suggestions);
-        var shortcuts = Stack(12, true);
-        shortcuts.HorizontalAlignment = H.Center;
-        void QuickLink(string glyph, string label, string hint, Action open)
-        {
-            var content = Stack(7, true);
-            content.Children.Add(Icon(glyph, 14, Muted));
-            content.Children.Add(Text(label, 12.5, Muted));
-            var item = Clickable(content, label + "  " + hint, open, 34);
-            item.CornerRadius = new(11);
-            item.Resources["ButtonBackgroundPointerOver"] = Ground;
-            PressFeedback(item);
-            item.Padding = new(10, 0, 10, 0);
-            shortcuts.Children.Add(item);
-        }
-        QuickLink("\uE838", "Open file", "Ctrl+O", () => { FocusPane(p.Tab); ChooseFiles(); });
-        if (!p.Tab.Private) QuickLink("\uE734", "Bookmarks", "Ctrl+Shift+B", () => { FocusPane(p.Tab); ShowPanel("Bookmarks"); });
-        QuickLink("\uE896", "Downloads", "Ctrl+J", () => { FocusPane(p.Tab); ShowDownloads(); });
         var defaults = Stack(7);
-        defaults.Children.Add(shortcuts);
+        if (!state.SimpleStart) defaults.Children.Add(StartTools(p, center));
         defaults.Visible(input.Text.Length == 0);
         below.Children.Add(defaults);
         center.SizeChanged += (_, e) =>
         {
             SearchControls(input.Text.Trim().Length > 0);
-            shortcuts.Visible(!state.SimpleStart && e.NewSize.Width > 344);
             wordmark.Visible((p.Tab.Private || !state.SimpleStart) && e.NewSize.Width > 170);
         };
         input.GotFocus += (_, _) => { FocusPane(p.Tab); box.BorderBrush = FocusLine; };
@@ -275,7 +269,8 @@ internal sealed partial class BrowserWindow
     void PlaceOverlay()
     {
         bool address = overlay is "Address" or "Tabs";
-        bool settings = overlay == "Settings";
+        bool editor = overlay == "Customize layout";
+        bool settings = overlay == "Settings" || editor;
         bool dialog = ModalSheet || settings;
         // Tint just the page, leaving all of the tab and window controls
         // visible and clickable. A click on the tint closes the field.
@@ -298,7 +293,8 @@ internal sealed partial class BrowserWindow
             Math.Clamp(root.ActualHeight * .165, 49, 140) : full ? 12 : head.Height + 2;
         sheet.Width = Math.Max(150, Math.Min(overlay == "Extension options" ? dashboardWidth : overlay == "Review extension" ? 490 : overlay is "Add-ons" or "Extension details" ? 432 : overlay == "Notices" ? 630 : address ? AddressWidth : settings ? 720 : dialog ? 390 : 410, root.ActualWidth - 26));
         double available = Math.Max(100, root.ActualHeight - top - 22);
-        sheet.MaxHeight = settings ? Math.Min(540, available) : available;
+        if (editor) sheet.Width = Math.Max(150, Math.Min(758, root.ActualWidth - 26));
+        sheet.MaxHeight = settings ? Math.Min(editor ? 672 : 540, available) : available;
         sheet.Height = settings ? sheet.MaxHeight : double.NaN;
         sheet.Margin = new(12, top, 12, 14);
         if (Quiet && address && stage.IsLoaded && stage.ActualWidth >= 180)
@@ -306,7 +302,7 @@ internal sealed partial class BrowserWindow
             // Use the same coordinates as a fresh tab, including horizontal
             // tabs, a resized sidebar and a narrow window.
             var page = stage.TransformToVisual(root).TransformPoint(default);
-            double y = Math.Max(page.Y + 8, page.Y + (stage.ActualHeight - CentrePadding - AddressHeight) / 2);
+            double y = Math.Max(page.Y + 8, page.Y + (stage.ActualHeight - CentrePadding - AddressHeight) * StartFraction(true));
             sheet.Width = Math.Min(AddressWidth, stage.ActualWidth - 28);
             sheet.MaxHeight = Math.Max(80, root.ActualHeight - y - 14);
             sheet.Margin = new(Math.Max(0, page.X) + 14, y,
@@ -404,7 +400,7 @@ internal sealed partial class BrowserWindow
         list.Margin = quiet ? new(6) : new(7, 6, 7, 7);
         var scroll = Scroller(list);
         var divider = new Border { Height = 1, Background = Line };
-        StackPanel? tiles = null;
+        FrameworkElement? tiles = null;
         Button? tabsKey = null, enter = null;
         double rowHeight = quiet ? 34 : 40;
         var unselected = Clear;
@@ -428,8 +424,9 @@ internal sealed partial class BrowserWindow
             blank.Input = box;
             box.GotFocus += (_, _) => { FocusPane(current); row.BorderBrush = FocusLine; };
             box.LostFocus += (_, _) => row.BorderBrush = Line;
-            frame.RowDefinitions[0].Height = Star();
-            frame.RowDefinitions[2].Height = Star();
+            double split = StartFraction(true);
+            frame.RowDefinitions[0].Height = Star(split);
+            frame.RowDefinitions[2].Height = Star(1 - split);
             frame.Margin = new(14, 0, 14, CentrePadding);
             frame.MaxWidth = AddressWidth;
             var page = GridOf();
@@ -453,11 +450,14 @@ internal sealed partial class BrowserWindow
             if (!state.SimpleStart)
             {
                 var title = frame.Add(StartSignature(current.Private));
-                tiles = frame.Add(Stack(), 0, 2);
+                var content = Stack();
+                content.Children.Add(StartTools(blank, frame));
+                StartLinks(content, frame, blank);
+                // On short windows, a lower search field can leave less than
+                // one row of links. Only allocate a scroller if links exist.
+                tiles = content.Children.Count > 1 ? Scroller(content) : content;
+                frame.Add(tiles, 0, 2);
                 tiles.VerticalAlignment = V.Top;
-                var tools = StartTools(blank, frame);
-                tiles.Children.Add(tools);
-                StartLinks(tiles, frame, blank);
                 tabsKey = row.Add(Clickable(SwitchKeys(), "Search tabs and tools  Ctrl+K",
                     () => { FocusPane(current); ShowAddress(true); }, 25), 2);
                 PressFeedback(tabsKey);
@@ -469,9 +469,8 @@ internal sealed partial class BrowserWindow
                 frame.SizeChanged += (_, e) =>
                 {
                     var size = e.NewSize;
-                    title.Visible(size.Height >= 205 && size.Width >= 200);
+                    title.Visible((size.Height - AddressHeight) * split >= 75 && size.Width >= 200);
                     tabsKey.Visible(size.Width >= 384 && string.IsNullOrWhiteSpace(box.Text));
-                    tools.Visible(size.Width >= 180 && size.Height >= 160);
                     box.PlaceholderText = size.Width >= 320 ? prompt : current.Private ? "Private search" : "Search";
                 };
             }
@@ -719,8 +718,9 @@ internal sealed partial class BrowserWindow
                 ToolMatch("Light mode", "Appearance", "\uE706", () => ChooseAppearance("Light"));
                 ToolMatch("System theme", "Appearance", "\uE7F4", () => ChooseAppearance("System"));
                 ToolMatch("Default browser", "Windows default apps", "\uE774", OpenDefaultApps);
-                ToolMatch(state.TopTabs ? "Show tabs on the left" : "Show tabs on top", "Ctrl+Shift+S", "\uE8A9", FlipTabPosition);
+                ToolMatch(state.TopTabs ? state.Layout.SideRight ? "Show tabs on the right" : "Show tabs on the left" : "Show tabs on top", "Ctrl+Shift+S", "\uE8A9", FlipTabPosition);
                 ToolMatch("Tab layout", "Compact sidebar", "\uE90C", () => ShowLayouts(more));
+                ToolMatch("Customize layout", "Move buttons and tabs", "\uE771", () => CustomizeLayout("Toolbar"));
                 ToolMatch(state.CompactControls ? "Turn off compact controls" : "Use compact controls", "Toolbar and tabs",
                     "\uE8A9", () => SetCompactControls(!state.CompactControls));
                 ToolMatch("Toggle sidebar", "Ctrl+S", "\uE700", ToggleLayout);

@@ -274,6 +274,7 @@ internal sealed partial class BrowserWindow
         Pick("Animations", ["Smooth", "Quick", "Off"], MotionPreference, ChangeMotion,
             "Windows animation settings take priority. Battery saver uses Quick.");
         Switch("Show full toolbar", !Quiet, v => SetQuiet(!v));
+        Link("\uE90C", "Customize layout", "Drag and drop", () => CustomizeLayout("Toolbar"));
         Link("\uE771", "Customize start page", EffectiveStartColor, ShowStartOptions);
         Group(PreferencesPage.General, "Browser");
         Switch("Quick Start", App.Current.QuickStartEnabled, value =>
@@ -292,7 +293,8 @@ internal sealed partial class BrowserWindow
         Link("\uE774", "Connection check", "", ConnectionPanel);
 
         Group(PreferencesPage.Tabs, "Tab layout");
-        Pick("Tab position", [LeftLayout, CompactLayout, TopLayout], ChosenLayout, ChooseLayout);
+        Pick("Tab position", [LeftLayout, RightLayout, CompactLayout, TopLayout], ChosenLayout, ChooseLayout);
+        Link("\uE90C", "Arrange buttons", "New tab and sidebar", () => CustomizeLayout("Tabs"));
         Switch("Compact controls", state.CompactControls, SetCompactControls);
         Link("\uE80F", "Start page and shortcuts", state.SimpleStart ? "Search only" : "Essentials", ShowStartOptions);
         Group(PreferencesPage.Tabs, "Startup and memory");

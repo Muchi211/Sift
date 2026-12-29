@@ -116,7 +116,8 @@ internal sealed partial class BrowserWindow
                 {
                     var item = TabRow(Here.Tabs[i], !top && Folded, top);
                     if (top) tabRow.Children.Add(item);
-                    else tabColumn.Children.Insert(tabColumn.Children.Count - 1, item);
+                    else if (state.Layout.NewTab == "After") tabColumn.Children.Insert(tabColumn.Children.Count - 1, item);
+                    else tabColumn.Children.Add(item);
                     if (existing > 0 && Here.Tabs.Count == existing + 1 && !full && (top || !HiddenColumn))
                         TabArrived(item);
                 }
@@ -124,10 +125,13 @@ internal sealed partial class BrowserWindow
                 return;
             }
         }
-        // The resize grip occupies the last four pixels of the trailing inset.
-        side.Padding = Quiet ? new(10, 4, 6, 10) : new(8, 1, 4, 7);
+        // Reserve the four-pixel resize grip on the edge facing the page.
+        side.Padding = state.Layout.SideRight
+            ? Quiet ? new(6, 4, 10, 10) : new(4, 1, 8, 7)
+            : Quiet ? new(10, 4, 6, 10) : new(8, 1, 4, 7);
         tabRow.Spacing = Quiet ? 2 : 3;
-        bool newFooter = bottomTools.Child == null || tabStyle?.Folded != Folded || tabStyle?.Quiet != Quiet;
+        bool newFooter = bottomTools.Child == null || tabStyle?.Folded != Folded || tabStyle?.Quiet != Quiet ||
+            (state.Layout.NewTab == "Fixed" && tabStyle?.Width != side.Width);
         cells.Clear();
         tabStyle = style;
         tabColumn.Children.Clear();
@@ -142,17 +146,20 @@ internal sealed partial class BrowserWindow
             previous.Children.Clear();
         if (top)
         {
-            var line = GridOf([Auto, Star(), Auto, Auto, Auto]);
+            bool before = state.Layout.NewTab == "Before", end = state.Layout.NewTab == "Fixed";
+            var line = GridOf(before ? [Auto, Auto, Star(), Auto, Auto] : [Auto, Star(), Auto, Auto, Auto]);
             line.Padding = new(6, 3, 7, 3);
             line.Add(SpaceSwitch(true));
+            if (before) line.Add(AddTabButton(true), 1);
             if (!ReferenceEquals(acrossScroll.Content, tabRow))
                 acrossScroll.Content = tabRow;
-            line.Add(acrossScroll, 1);
+            line.Add(acrossScroll, before ? 2 : 1);
             foreach (var t in Here.Tabs)
                 tabRow.Children.Add(TabRow(t, t.Pinned, true));
-            line.Add(Tool("\uE710", "New tab  Ctrl+T", () => NewTab()), 2);
-            line.Add(Tool("\uE721", "Search tabs and tools  Ctrl+K", () => ShowAddress(true)), 3);
-            line.Add(TabLayoutButton(), 4);
+            if (!before && !end) line.Add(AddTabButton(true), 2);
+            line.Add(Tool("\uE721", "Search tabs and tools  Ctrl+K", () => ShowAddress(true)), end ? 2 : 3);
+            line.Add(TabLayoutButton(), end ? 3 : 4);
+            if (end) line.Add(AddTabButton(true), 4);
             strip.Child = line;
             bottomTools.Child = null;
         }
@@ -160,6 +167,8 @@ internal sealed partial class BrowserWindow
         {
             if ((Quiet || state.Spaces.Count > 1) && !Folded)
                 spaceButton.Child = SpaceSwitch(false);
+            if (state.Layout.NewTab == "Before")
+                tabColumn.Children.Add(AddTabButton(false));
             if (Quiet && Here.Tabs.Any(t => t.Pinned))
                 AddSearchPins();
             else if (Here.Tabs.Any(t => t.Pinned))
@@ -181,13 +190,20 @@ internal sealed partial class BrowserWindow
             }
             foreach (var t in Here.Tabs.Where(t => !t.Pinned))
                 tabColumn.Children.Add(TabRow(t, Folded, false));
-            var add = Quiet ? QuietNewTab() : RowLink("\uE710", "New tab", "Ctrl+T", () => NewTab(), Folded);
-            add.Height = TabHeight;
-            add.Opacity = Quiet ? 1 : .85;
-            Name(add, "New tab  Ctrl+T");
-            tabColumn.Children.Add(add);
+            if (state.Layout.NewTab == "After")
+                tabColumn.Children.Add(AddTabButton(false));
             if (newFooter)
-                bottomTools.Child = SidebarTools(Folded);
+            {
+                var tools = SidebarTools(Folded);
+                if (state.Layout.NewTab == "Fixed")
+                {
+                    var footer = Stack();
+                    footer.Children.Add(AddTabButton(false));
+                    footer.Children.Add(tools);
+                    bottomTools.Child = footer;
+                }
+                else bottomTools.Child = tools;
+            }
         }
         ScrollToCurrent();
     }
@@ -208,7 +224,7 @@ internal sealed partial class BrowserWindow
     void AddSearchPins()
     {
         var pins = Here.Tabs.Where(t => t.Pinned).ToArray();
-        double room = side.Width - 20 - side.BorderThickness.Right;
+        double room = side.Width - 20 - side.BorderThickness.Left - side.BorderThickness.Right;
         var grid = Stack(4);
         int pos = 0;
         foreach (var (count, slots) in PinRows(pins.Length, room, PinHeight))
@@ -222,6 +238,40 @@ internal sealed partial class BrowserWindow
         var rule = Rule();
         rule.Margin = new(0, 3, 0, 3);
         tabColumn.Children.Add(rule);
+    }
+    Button AddTabButton(bool top)
+    {
+        var add = top ? Tool("\uE710", "New tab  Ctrl+T", () => NewTab()) :
+            Quiet ? QuietNewTab() : RowLink("\uE710", "New tab", "Ctrl+T", () => NewTab(), Folded);
+        if (!top)
+        {
+            add.Height = TabHeight;
+            add.Opacity = Quiet ? 1 : .85;
+        }
+        ToolTipService.SetToolTip(add, "New tab  Ctrl+T\nRight-click to move this button");
+        void Placement()
+        {
+            var menu = new SiftMenu();
+            void Position(string value, string label) =>
+                menu.Option(label, () => SetNewTabPosition(value), state.Layout.NewTab == value ? "\uE73E" : null);
+            Position("Before", "Before tabs");
+            Position("After", "After tabs");
+            Position("Fixed", top ? "At the far right" : "Pinned to the bottom");
+            menu.Divider();
+            menu.Option("Customize layout", () => CustomizeLayout("Tabs"), "\uE90C");
+            OpenMenu(menu, add, "New tab button");
+        }
+        add.RightTapped += (_, e) => { e.Handled = true; Placement(); };
+        add.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Application || (e.Key == Key.F10 && KeyboardModifiers() == VirtualKeyModifiers.Shift))
+            {
+                e.Handled = true;
+                Placement();
+            }
+        };
+        PressFeedback(add);
+        return add;
     }
     Button QuietNewTab()
     {
@@ -247,29 +297,20 @@ internal sealed partial class BrowserWindow
     }
     Grid SidebarTools(bool folded)
     {
-        // One row normally, a two-by-two pad in the compact sidebar. Keep
-        // all four actions outside the scroller, even with dozens of tabs.
-        var tools = folded ? GridOf([Star(), Star()], [Auto, Auto]) :
-            Quiet ? GridOf([Auto, Auto, Auto, Auto]) : GridOf([Star(3), Star(), Star(), Star()]);
+        // The action pad always stays outside the tab scroller. An explicitly
+        // empty pad should leave no unused divider or vertical padding.
+        var custom = state.Layout.Footer;
+        if (custom is { Count: 0 }) return GridOf();
+        var buttons = custom == null ? DefaultSidebarButtons(folded) : custom.Select(LayoutAction).ToArray();
+        var tools = folded
+            ? GridOf([Star(), Star()], buttons.Length > 2 ? [Auto, Auto] : [Auto])
+            : !Quiet && custom == null ? GridOf([Star(3), Star(), Star(), Star()])
+            : GridOf(Enumerable.Repeat(Quiet ? Auto : Star(), buttons.Length).ToArray());
         tools.BorderBrush = Line;
         tools.BorderThickness = new(0, 1, 0, 0);
         if (Quiet) tools.ColumnSpacing = 2;
         tools.Margin = new(0, 5, 0, 0);
         tools.Padding = new(0, 5, 0, 0);
-        Button spaces = null!;
-        spaces = Tool("\uE8F1", "Spaces", () => SpaceMenu(spaces));
-        var search = Tool("\uE721", "Search tabs and tools  Ctrl+K", () => ShowAddress(true));
-        var settings = Tool("\uE713", "Settings  Ctrl+,", () => ShowPanel("Settings"));
-        if (!folded && !Quiet)
-        {
-            var label = GridOf([Px(16), Star()]);
-            label.Add(Icon("\uE713", 15, Muted));
-            label.Add(Text("Settings", 13, Ink), 1).Margin = new(6, 0, 0, 0);
-            settings.Content = label;
-            settings.Padding = new(5, 0, 0, 0);
-            settings.HorizontalContentAlignment = H.Stretch;
-        }
-        var buttons = new[] { settings, search, spaces, TabLayoutButton() };
         for (int i = 0; i < buttons.Length; i++)
         {
             var button = buttons[i];
@@ -283,6 +324,23 @@ internal sealed partial class BrowserWindow
             tools.Add(button, folded ? i % 2 : i, folded ? i / 2 : 0);
         }
         return tools;
+    }
+    Button[] DefaultSidebarButtons(bool folded)
+    {
+        Button spaces = null!;
+        spaces = Tool("\uE8F1", "Spaces", () => SpaceMenu(spaces));
+        var search = Tool("\uE721", "Search tabs and tools  Ctrl+K", () => ShowAddress(true));
+        var settings = Tool("\uE713", "Settings  Ctrl+,", () => ShowPanel("Settings"));
+        if (!folded && !Quiet)
+        {
+            var label = GridOf([Px(16), Star()]);
+            label.Add(Icon("\uE713", 15, Muted));
+            label.Add(Text("Settings", 13, Ink), 1).Margin = new(6, 0, 0, 0);
+            settings.Content = label;
+            settings.Padding = new(5, 0, 0, 0);
+            settings.HorizontalContentAlignment = H.Stretch;
+        }
+        return [settings, search, spaces, TabLayoutButton()];
     }
 
     void RefreshSpaceCount()
@@ -899,28 +957,38 @@ internal sealed partial class BrowserWindow
         m.Option("Settings", () => ShowPanel("Settings"), "\uE713");
         OpenMenu(m, shield, "Site protection");
     }
-    const string LeftLayout = "Left", CompactLayout = "Compact", TopLayout = "Top";
-    string ChosenLayout => state.TopTabs ? TopLayout : state.Folded ? CompactLayout : LeftLayout;
+    const string LeftLayout = "Left", RightLayout = "Right", CompactLayout = "Compact", TopLayout = "Top";
+    string ChosenLayout => state.TopTabs ? TopLayout : state.Folded ? CompactLayout : state.Layout.SideRight ? RightLayout : LeftLayout;
     void ChooseLayout(string mode)
     {
         bool changed = mode != ChosenLayout || HiddenColumn;
         state.SidebarHidden = false;
         state.TopTabs = mode == TopLayout;
         state.Folded = mode == CompactLayout;
+        // Top and compact modes preserve the user's last sidebar edge.
+        if (mode is LeftLayout or RightLayout && state.Layout.SideRight != (mode == RightLayout))
+        {
+            state.Layout.SideRight = mode == RightLayout;
+            tabStyle = null;
+            ApplySidebarSide();
+        }
         ResizeBar();
         RenderTabs();
         LayoutPages();
         if (changed) AnimateLayout();
         Dirty();
-        if (compact && mode == LeftLayout) Notify("Widen the window to see full tab titles.");
+        if (compact && mode is LeftLayout or RightLayout) Notify("Widen the window to see full tab titles.");
     }
     void ShowLayouts(Button anchor)
     {
         SiftMenu menu = new();
         foreach (var (mode, label, icon) in new[] {
-            (LeftLayout, "Left sidebar", "\uE8A0"), (CompactLayout, "Compact sidebar", "\uE700"),
+            (LeftLayout, "Left sidebar", "\uE8A0"), (RightLayout, "Right sidebar", "\uE8A0"),
+            (CompactLayout, "Compact sidebar", "\uE700"),
             (TopLayout, "Tabs on top", "\uE8A9") })
             menu.Option(label, () => ChooseLayout(mode), ChosenLayout == mode ? "\uE73E" : icon);
+        menu.Divider();
+        menu.Option("Customize layout", () => CustomizeLayout("Tabs"), "\uE90C");
         OpenMenu(menu, anchor, "Tab layout");
     }
 
@@ -990,6 +1058,7 @@ internal sealed partial class BrowserWindow
                 options.Option(mode == "System" ? "System (follow Windows)" : mode,
                     () => ChooseAppearance(mode), state.Theme == mode ? "\uE73E" : glyph);
         });
+        m.Option("Customize layout", () => CustomizeLayout("Toolbar"), "\uE90C");
         m.Option("Settings    Ctrl+,", () => ShowPanel("Settings"), "\uE713");
         m.Option("Check for updates", OpenUpdates, "\uE895");
         return m;

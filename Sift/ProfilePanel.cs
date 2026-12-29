@@ -7,8 +7,8 @@ internal sealed partial class BrowserWindow
         if (!ready || quitting)
             return;
         var profile = Profile;
-        var show = !Quiet && root.ActualWidth >= 720;
-        profileButton.Visible(show);
+        var show = state.Layout.Toolbar?.Contains("profiles") ?? (!Quiet && root.ActualWidth >= 720);
+        if (state.Layout.Toolbar == null) profileButton.Visible(show);
         if (show && profileButton.Tag as LocalProfile != profile)
         {
             profileButton.Content = Avatar(profile, 20);
