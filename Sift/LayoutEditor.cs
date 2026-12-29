@@ -1,10 +1,14 @@
-using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 using Microsoft.UI.Xaml.Automation.Peers;
 
 namespace Sift;
 
 internal sealed partial class BrowserWindow
 {
+    // Capture stays inside the sheet. This also works on desktops where the OS
+    // drag service cannot start. Clicks and keyboard actions still go to Button.
+    sealed record LayoutGesture(Action<Point, bool> Track, Action Cancel);
+
     // An editor operates on a draft. Timed profile saves, Escape and closing
     // the window cannot commit half of a rearrangement.
     sealed record LayoutDraft(BrowserLayout Data, bool Top, bool Folded, bool Compact, bool Simple, bool Hidden);
@@ -51,6 +55,8 @@ internal sealed partial class BrowserWindow
         Button undoButton = null!, redoButton = null!, save = null!;
         Grid tabs = null!;
         StackPanel body = null!;
+        ScrollViewer scroll = null!;
+        Canvas floating = null!;
         int revision = 0;
         long lastScroll = 0;
         undoButton = title.Add(Tool("\uE7A7", "Undo layout change  Ctrl+Z", () => History(false)), 2);
@@ -65,18 +71,7 @@ internal sealed partial class BrowserWindow
         tabs.ColumnSpacing = 3;
         body = Stack(12);
         body.Margin = new(22, 16, 22, 16);
-        var scroll = panel.Add(Scroller(body), 0, 2);
-        // Keep the preview reachable when dragging up from a scrolled palette.
-        scroll.AllowDrop = true;
-        scroll.AddHandler(UIElement.DragOverEvent, new DragEventHandler((_, e) =>
-        {
-            if (scroll.ScrollableHeight <= 0 || Environment.TickCount64 - lastScroll < 30) return;
-            double y = e.GetPosition(scroll).Y;
-            double delta = y < 28 ? -20 : y > scroll.ActualHeight - 28 ? 20 : 0;
-            if (delta == 0) return;
-            lastScroll = Environment.TickCount64;
-            scroll.ChangeView(null, Math.Clamp(scroll.VerticalOffset + delta, 0, scroll.ScrollableHeight), null, true);
-        }), true);
+        scroll = panel.Add(Scroller(body), 0, 2);
         var foot = panel.Add(GridOf([Auto, Star(), Auto, Auto]), 0, 3);
         foot.BorderBrush = Line;
         foot.BorderThickness = new(0, 1, 0, 0);
@@ -93,6 +88,8 @@ internal sealed partial class BrowserWindow
             if (pages.TryGetValue(Current.Id, out var page)) FocusPage(page);
         }, true), 3);
 
+        floating = panel.Add(new Canvas { IsHitTestVisible = false });
+        Grid.SetRowSpan(floating, 4);
         save.Resources["ButtonBackgroundDisabled"] = Brush(0x315fbe);
         void Change(LayoutDraft next, string pick = "")
         {
@@ -167,7 +164,11 @@ internal sealed partial class BrowserWindow
             var data = draft.Data;
             var items = data.Items(area, Quiet).ToList();
             int capacity = BrowserLayout.Limit(area);
-            string? moving = null;
+            floating.Children.Clear();
+            Grid? positions = null;
+            Button? plus = null;
+            Button? dragging = null;
+            uint? pointer = null;
             int view = ++revision;
             bool IsCurrent() => Active() && view == revision;
             Grid Options(string name, string current, (string Key, string Label)[] options, Action<string> apply)
@@ -217,6 +218,7 @@ internal sealed partial class BrowserWindow
                 var pick = Options("New tab button", data.NewTab,
                     [("Before", "Before tabs"), ("After", "After tabs"), ("Fixed", draft.Top ? "Far right" : "Pin to bottom")],
                     key => Change(draft with { Data = data with { NewTab = key } }));
+                positions = pick;
                 foreach (var b in pick.Children.OfType<Button>())
                 {
                     string position = new[] { "Before", "After", "Fixed" }[Grid.GetColumn(b)];
@@ -226,33 +228,8 @@ internal sealed partial class BrowserWindow
                         content.Children.Add(Icon("\uE710", 12, Accent));
                         content.Children.Add(Text(((TextBlock)b.Content).Text, 12.5, Accent, true));
                         b.Content = content;
-                        b.CanDrag = true;
-                        b.DragStarting += (_, e) =>
-                        {
-                            if (!IsCurrent()) { e.Cancel = true; return; }
-                            moving = "placement";
-                            e.Data.RequestedOperation = DataPackageOperation.Move;
-                            e.Data.SetText("Sift New tab button");
-                        };
-                        b.DropCompleted += (_, _) => moving = null;
+                        plus = b;
                     }
-                    b.AllowDrop = true;
-                    b.DragOver += (_, e) =>
-                    {
-                        if (moving != "placement") return;
-                        Accept(e, "Move New tab");
-                        b.BorderBrush = Accent;
-                    };
-                    b.DragLeave += (_, _) => SelectButton(b, position == data.NewTab);
-                    b.Drop += (_, e) =>
-                    {
-                        if (moving != "placement" || !IsCurrent()) return;
-                        e.AcceptedOperation = DataPackageOperation.Move;
-                        e.Handled = true;
-                        moving = null;
-                        SelectButton(b, position == data.NewTab);
-                        if (position != data.NewTab) Change(draft with { Data = data with { NewTab = position } });
-                    };
                 }
             }
             else
@@ -363,30 +340,115 @@ internal sealed partial class BrowserWindow
                 Place(selected, index + (offset > 0 ? 2 : -1));
             }
 
+            var available = Stack(8);
+            available.Background = Clear;
+            Point At(FrameworkElement element, Point p) => root.TransformToVisual(element).TransformPoint(p);
+            bool Inside(FrameworkElement element, Point p)
+            {
+                var local = At(element, p);
+                return local.X >= 0 && local.X < element.ActualWidth && local.Y >= 0 && local.Y < element.ActualHeight;
+            }
+
             void DragSource(Button b, string id)
             {
-                b.CanDrag = true;
-                b.DragStarting += (_, e) =>
+                Point origin = default;
+                bool ownsPointer = false;
+                Border? chip = null;
+                void Finish()
                 {
-                    if (!IsCurrent()) { e.Cancel = true; return; }
-                    moving = id;
-                    e.Data.RequestedOperation = DataPackageOperation.Move;
-                    e.Data.SetText("Sift layout button");
-                    message = items.Contains(id) && id != "address" ? "Drop below to remove" : "Drop in the preview to place";
-                    SelectItem(items.Contains(id) ? id : "");
-                    b.Opacity = .55;
-                };
-                b.DropCompleted += (_, _) =>
-                {
+                    ownsPointer = false;
+                    pointer = null;
+                    if (dragging != b) return;
+                    dragging = null;
                     b.Opacity = 1;
-                    moving = null;
                     if (!IsCurrent()) return;
+                    floating.Children.Clear();
+                    chip = null;
                     marker.Visible(false);
                     preview.BorderBrush = Line;
+                    remove.Background = Clear;
+                    if (positions != null)
+                        foreach (var target in positions.Children.OfType<Button>()) SelectButton(target, target == plus);
                     message = "";
                     SelectItem(selected);
-                };
+                }
+                void Track(Point p, bool released)
+                {
+                    if (!IsCurrent()) return;
+                    if (dragging == null)
+                    {
+                        dragging = b;
+                        b.Opacity = .48;
+                        var (label, glyph) = LayoutInfo(id == "placement" ? "new" : id);
+                        var row = Stack(7, true);
+                        row.Children.Add(Icon(glyph, 13, Accent));
+                        row.Children.Add(Text(label, 12.5, Ink, true));
+                        chip = new Border { Child = row, Background = Ground, BorderBrush = Accent,
+                            BorderThickness = new(1), Padding = new(10, 6, 10, 6), CornerRadius = new(9) };
+                        floating.Children.Add(chip);
+                        if (id != "placement")
+                        {
+                            message = items.Contains(id) && id != "address" ? "Drop below to remove" : "Drop in the preview to place";
+                            SelectItem(items.Contains(id) ? id : "");
+                        }
+                        if (App.Testing) App.TraceCheck("GESTURE drag " + id);
+                    }
+                    if (dragging != b || chip == null) return;
+                    Point local = At(panel, p);
+                    Canvas.SetLeft(chip, Math.Clamp(local.X + 12, 0, Math.Max(0, panel.ActualWidth - chip.ActualWidth)));
+                    Canvas.SetTop(chip, Math.Max(0, local.Y - 41));
+                    if (released)
+                    {
+                        if (App.Testing) App.TraceCheck($"GESTURE release {id} {p.X} {p.Y} over row {Inside(rowView, p)}");
+                        Finish();
+                    }
+                    Target(id, p, released);
+                }
+                b.Tag = new LayoutGesture(Track, Finish);
+                b.ManipulationMode = ManipulationModes.None;
+                b.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+                {
+                    if (pointer != null || !IsCurrent()) return;
+                    var point = e.GetCurrentPoint(root);
+                    if (!point.Properties.IsLeftButtonPressed) return;
+                    origin = point.Position;
+                    pointer = e.Pointer.PointerId;
+                    ownsPointer = true;
+                    if (b.PointerCaptures?.Any(p => p.PointerId == pointer) != true) b.CapturePointer(e.Pointer);
+                    if (App.Testing) App.TraceCheck($"GESTURE down {id} {origin.X} {origin.Y}");
+                }), true);
+                b.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) =>
+                {
+                    if (!ownsPointer || e.Pointer.PointerId != pointer || !IsCurrent()) return;
+                    var p = e.GetCurrentPoint(root).Position;
+                    if (dragging == null && Math.Abs(p.X - origin.X) < 5 && Math.Abs(p.Y - origin.Y) < 5) return;
+                    Track(p, false);
+                }), true);
+                b.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, e) =>
+                {
+                    if (!ownsPointer || e.Pointer.PointerId != pointer) return;
+                    if (dragging == b) Track(e.GetCurrentPoint(root).Position, true);
+                    else Finish();
+                    b.ReleasePointerCapture(e.Pointer);
+                }), true);
+                b.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, e) =>
+                {
+                    if (ownsPointer && pointer == e.Pointer.PointerId) Finish();
+                }), true);
+                b.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, e) =>
+                {
+                    if (!ownsPointer || pointer != e.Pointer.PointerId) return;
+                    // A button releases capture in its own PointerReleased handler.
+                    // Let the routed release finish before treating this as a cancel.
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (!ownsPointer) return;
+                        if (App.Testing) App.TraceCheck("GESTURE lost " + id);
+                        Finish();
+                    });
+                }), true);
             }
+            if (plus != null) DragSource(plus, "placement");
 
             for (int i = 0; i < items.Count; i++)
             {
@@ -396,7 +458,7 @@ internal sealed partial class BrowserWindow
                 group.Children.Add(Icon(glyph, 15, id == "address" ? Muted : Ink));
                 var caption = Text(label, 12.5, Muted, id == "address");
                 group.Children.Add(caption);
-                var b = slots.Add(Clickable(group, "Arrange " + label, () => { if (IsCurrent()) { message = ""; SelectItem(id); } }, 38), i);
+                var b = slots.Add(Clickable(group, "Arrange " + label, () => { if (IsCurrent() && dragging == null) { message = ""; SelectItem(id); } }, 38), i);
                 b.BorderThickness = new(1.5);
                 b.Resources["ButtonBorderBrushPointerOver"] = new SolidColorBrush(FocusLine.Color);
                 b.Padding = new(0);
@@ -420,9 +482,9 @@ internal sealed partial class BrowserWindow
             }
             SelectItem(selected);
             body.Children.Add(preview);
-            int FindGap(DragEventArgs e)
+            int FindGap(Point p)
             {
-                double x = e.GetPosition(slots).X;
+                double x = At(slots, p).X;
                 for (int i = 0; i < controls.Count; i++)
                 {
                     var b = controls[i];
@@ -430,43 +492,63 @@ internal sealed partial class BrowserWindow
                 }
                 return controls.Count;
             }
-            string UnderPointer(DragEventArgs e)
+            string UnderPointer(Point p)
             {
                 for (int i = 0; i < controls.Count; i++)
                 {
                     var b = controls[i];
-                    var point = e.GetPosition(b);
+                    var point = At(b, p);
                     if (items[i] != "address" && point.X >= 0 && point.X <= b.ActualWidth &&
                         point.Y >= 0 && point.Y <= b.ActualHeight) return items[i];
                 }
                 return "";
             }
-            static void Accept(DragEventArgs e, string caption)
+            void Target(string id, Point p, bool released)
             {
-                e.AcceptedOperation = DataPackageOperation.Move;
-                e.DragUIOverride.Caption = caption;
-                e.Handled = true;
-            }
-            lane.Background = Clear;
-            lane.AllowDrop = true;
-            lane.DragOver += (_, e) =>
-            {
-                if (moving == null || moving == "placement" || !IsCurrent()) return;
-                if (items.Count >= capacity && !items.Contains(moving))
+                if (!released && scroll.ScrollableHeight > 0 && Environment.TickCount64 - lastScroll > 30)
                 {
-                    string target = UnderPointer(e);
-                    if (target != selected || message.Length == 0)
+                    double y = At(scroll, p).Y;
+                    double delta = y < 28 ? -20 : y > scroll.ActualHeight - 28 ? 20 : 0;
+                    if (delta != 0)
                     {
-                        message = target == "" ? "Drop on a button to replace it." : "Replace " + LayoutInfo(target).Label;
-                        SelectItem(target);
+                        lastScroll = Environment.TickCount64;
+                        scroll.ChangeView(null, Math.Clamp(scroll.VerticalOffset + delta, 0, scroll.ScrollableHeight), null, true);
                     }
-                    if (target != "") Accept(e, message);
-                    else e.Handled = true;
+                }
+                if (id == "placement")
+                {
+                    foreach (var target in positions!.Children.OfType<Button>())
+                    {
+                        bool over = Inside(scroll, p) && Inside(target, p);
+                        if (!released) target.BorderBrush = over ? Accent : target == plus ? ShellEdge : Clear;
+                        else if (over)
+                        {
+                            string key = new[] { "Before", "After", "Fixed" }[Grid.GetColumn(target)];
+                            if (key != data.NewTab) Change(draft with { Data = data with { NewTab = key } });
+                            return;
+                        }
+                    }
                     return;
                 }
+                bool visible = Inside(scroll, p);
+                bool inRow = visible && Inside(rowView, p);
+                bool deleting = visible && items.Contains(id) && id != "address" &&
+                    (Inside(available, p) || Inside(operations, p));
+                bool full = items.Count >= capacity && !items.Contains(id);
+                if (released)
+                {
+                    if (deleting) Place(id, -1);
+                    else if (inRow && full) Swap(id, UnderPointer(p));
+                    else if (inRow) Place(id, FindGap(p));
+                    return;
+                }
+                remove.Background = deleting ? SelectedFill : Clear;
+                marker.Visible(inRow && !full);
+                preview.BorderBrush = inRow ? Accent : Line;
+                if (!inRow) return;
                 if (rowView.ScrollableWidth > 0 && Environment.TickCount64 - lastScroll > 30)
                 {
-                    double mx = e.GetPosition(rowView).X;
+                    double mx = At(rowView, p).X;
                     double dx = mx < 22 ? -15 : mx > rowView.ActualWidth - 22 ? 15 : 0;
                     if (dx != 0)
                     {
@@ -474,30 +556,21 @@ internal sealed partial class BrowserWindow
                         rowView.ChangeView(Math.Clamp(rowView.HorizontalOffset + dx, 0, rowView.ScrollableWidth), null, null, true);
                     }
                 }
-                int gap = FindGap(e);
+                if (full)
+                {
+                    string target = UnderPointer(p);
+                    if (target != selected || message.Length == 0)
+                    {
+                        message = target == "" ? "Drop on a button to replace it." : "Replace " + LayoutInfo(target).Label;
+                        SelectItem(target);
+                    }
+                    return;
+                }
+                int gap = FindGap(p);
                 double x = gap == controls.Count && gap > 0 ? slots.ActualWidth - 3 :
                     gap == 0 ? 0 : controls[gap].TransformToVisual(slots).TransformPoint(default).X - 3;
                 marker.Margin = new(Math.Max(0, x), 0, 0, 0);
-                marker.Visible(true);
-                preview.BorderBrush = Accent;
-                Accept(e, "Place " + LayoutInfo(moving).Label);
-            };
-            lane.DragLeave += (_, _) => { marker.Visible(false); preview.BorderBrush = Line; };
-            lane.Drop += (_, e) =>
-            {
-                if (moving == null || moving == "placement" || !IsCurrent()) return;
-                var id = moving;
-                moving = null;
-                marker.Visible(false);
-                preview.BorderBrush = Line;
-                e.AcceptedOperation = DataPackageOperation.Move;
-                e.Handled = true;
-                if (!items.Contains(id) && items.Count == capacity) Swap(id, UnderPointer(e));
-                else Place(id, FindGap(e));
-            };
-
-            var available = Stack(8);
-            available.Background = Clear;
+            }
             var header = GridOf([Auto, Star()]);
             header.Add(Text("Available buttons", 14, Ink, true));
             var help = header.Add(Text(items.Count == capacity ? "Drop on a button to replace it" :
@@ -528,7 +601,7 @@ internal sealed partial class BrowserWindow
                 content.Add(Icon(glyph, 14, Muted));
                 content.Add(Text(label, 12.5), 1);
                 content.Add(Icon("\uE700", 10, Faint), 2);
-                var b = Clickable(content, "Add " + label, () => Place(id, items.Count), 37, false);
+                var b = Clickable(content, "Add " + label, () => { if (dragging == null) Place(id, items.Count); }, 37, false);
                 b.Padding = new(7, 0, 7, 0);
                 b.Background = Ground;
                 b.HorizontalContentAlignment = H.Stretch;
@@ -544,26 +617,6 @@ internal sealed partial class BrowserWindow
             pool.SizeChanged += (_, e) => ArrangePool(Math.Clamp((int)(e.NewSize.Width / 138), 1, 5));
             available.Children.Add(pool);
             body.Children.Add(available);
-            available.AllowDrop = operations.AllowDrop = true;
-            foreach (var target in new FrameworkElement[] { available, operations })
-            {
-                target.DragOver += (_, e) =>
-                {
-                    if (moving == null || moving == "address" || !items.Contains(moving)) return;
-                    Accept(e, "Remove " + LayoutInfo(moving).Label);
-                    remove.Background = Wash;
-                };
-                target.DragLeave += (_, _) => remove.Background = Clear;
-                target.Drop += (_, e) =>
-                {
-                    if (moving == null || moving == "address" || !items.Contains(moving)) return;
-                    string id = moving;
-                    moving = null;
-                    e.AcceptedOperation = DataPackageOperation.Move;
-                    e.Handled = true;
-                    Place(id, -1);
-                };
-            }
             string note = area switch
             {
                 "Toolbar" => "Page controls appear when browsing. The menu stays on the right, even in a narrow window.",
