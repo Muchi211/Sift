@@ -83,12 +83,35 @@ public static class Shield
         try
         {
             string data = Path.Combine(AppContext.BaseDirectory, "Filters", "multi-onlydomains.txt");
-            if (File.Exists(data))
+            // The repository retains the original list. Release builds store
+            // the same bytes with Brotli compression. Cap the decoded size
+            // before allocating and verify the original SHA-256 in both cases.
+            const int expected = 3_900_401;
+            var packed = data + ".br";
+            if (File.Exists(packed) || File.Exists(data))
             {
-                var bytes = File.ReadAllBytes(data);
+                byte[] bytes = new byte[expected];
+                if (File.Exists(packed))
+                {
+                    using var file = File.OpenRead(packed);
+                    if (file.Length is < 1 or > expected) return entries;
+                    var source = new byte[(int)file.Length];
+                    file.ReadExactly(source);
+                    if (!System.IO.Compression.BrotliDecoder.TryDecompress(source, bytes, out int wrote) ||
+                        wrote != expected) return entries;
+                }
+                else
+                {
+                    using var file = File.OpenRead(data);
+                    if (file.Length != expected) return entries;
+                    file.ReadExactly(bytes);
+                }
                 if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) ==
                     "B208BCF7739705CBEA9FFE0C90907588025B79FD84D62CA34CFB6011D924D930")
                 {
+                    // Reserve room for the verified list once instead of
+                    // repeatedly expanding and rehashing it during startup.
+                    entries.EnsureCapacity(210_000);
                     using var list = new StringReader(System.Text.Encoding.UTF8.GetString(bytes));
                     while (list.ReadLine() is { } domain)
                         if (domain.Length is > 2 and < 254 && domain[0] != '#' && domain.Contains('.'))
@@ -122,17 +145,25 @@ public static class Shield
     }
     public static bool Blocks(string host, string top)
     {
-        host = host.TrimEnd('.');
-        if (top.Length == 0 || host.Length == 0)
+        var suffix = host.AsSpan().TrimEnd('.');
+        if (top.Length == 0 || suffix.IsEmpty)
             return false;
-        for (var d = host; d.Length > 0;)
+        // Requests run on the UI thread. Look up slices of the original
+        // host without allocating substrings for each DNS label.
+        var lookup = Domains.GetAlternateLookup<ReadOnlySpan<char>>();
+        while (!suffix.IsEmpty)
         {
-            if (Domains.Contains(d))
-                return !top.Equals(d, StringComparison.OrdinalIgnoreCase) && !top.EndsWith("." + d, StringComparison.OrdinalIgnoreCase);
-            int dot = d.IndexOf('.');
+            if (lookup.Contains(suffix))
+            {
+                int start = top.Length - suffix.Length;
+                bool sameSite = start >= 0 && (start == 0 || top[start - 1] == '.') &&
+                    top.AsSpan(start).Equals(suffix, StringComparison.OrdinalIgnoreCase);
+                return !sameSite;
+            }
+            int dot = suffix.IndexOf('.');
             if (dot < 0)
                 break;
-            d = d[(dot + 1)..];
+            suffix = suffix[(dot + 1)..];
         }
         return false;
     }

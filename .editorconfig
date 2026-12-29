@@ -15,3 +15,8 @@ csharp_new_line_before_open_brace = all
 
 [*.csproj]
 indent_size = 2
+
+[Filters/multi-onlydomains.txt]
+end_of_line = lf
+insert_final_newline = unset
+trim_trailing_whitespace = unset

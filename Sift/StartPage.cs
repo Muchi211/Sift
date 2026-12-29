@@ -15,6 +15,9 @@ internal sealed partial class BrowserWindow
         EndPoint = new Windows.Foundation.Point(.84, 1)
     };
     static readonly string[] StartColors = ["Mist", "Sage", "Sand", "Lilac", "Plain"];
+    // Mist used to be the implicit background, before the plain field was
+    // available. A later manual choice of Mist should always be respected.
+    string EffectiveStartColor => Quiet && !state.CustomStartColor && state.StartColor == "Mist" ? "Plain" : state.StartColor;
     static (uint Top, uint Middle, uint Base) StartShades(string name, bool night) => (name, night) switch
     {
         ("Mist", false) => (0xffffff, 0xfafcff, 0xeaf2ff),
@@ -26,7 +29,7 @@ internal sealed partial class BrowserWindow
         ("Lilac", false) => (0xfcfbff, 0xf6f4ff, 0xebe5fc),
         ("Lilac", true) => (0x202028, 0x222131, 0x2d2442),
         (_, false) => (0xffffff, 0xffffff, 0xffffff),
-        (_, true) => (0x202226, 0x202226, 0x202226)
+        (_, true) => (0x1c1c1c, 0x1c1c1c, 0x1c1c1c)
     };
     void UpdateStartColor()
     {
@@ -34,12 +37,13 @@ internal sealed partial class BrowserWindow
         {
             var (top, middle, bottom) = StartShades(name, Night);
             brush.GradientStops.Clear();
-            brush.GradientStops.Add(new() { Color = Rgb(top), Offset = 0 });
-            brush.GradientStops.Add(new() { Color = Rgb(middle), Offset = .48 });
-            brush.GradientStops.Add(new() { Color = Rgb(bottom), Offset = 1 });
+            Color Shade(uint value) => name == "Plain" && !Quiet ? Ground.Color : Rgb(value);
+            brush.GradientStops.Add(new() { Color = Shade(top), Offset = 0 });
+            brush.GradientStops.Add(new() { Color = Shade(middle), Offset = .48 });
+            brush.GradientStops.Add(new() { Color = Shade(bottom), Offset = 1 });
         }
-        Apply(startFill, state.StartColor);
-        Apply(privateFill, state.StartColor == "Plain" ? "Plain" : "Lilac");
+        Apply(startFill, EffectiveStartColor);
+        Apply(privateFill, EffectiveStartColor == "Plain" ? "Plain" : "Lilac");
     }
 
     void ShowStartOptions()
@@ -64,11 +68,11 @@ internal sealed partial class BrowserWindow
         foreach (string shade in StartColors)
         {
             var tile = Stack(5);
-            bool selected = shade == state.StartColor;
+            bool selected = shade == EffectiveStartColor;
             var swatch = new Border
             {
                 Height = 40, CornerRadius = new(9),
-                Background = Brush(StartShades(shade, Night).Base),
+                Background = shade == "Plain" ? Ground : Brush(StartShades(shade, Night).Base),
                 BorderThickness = new(selected ? 2 : 1), BorderBrush = selected ? Accent : Line
             };
             if (selected) swatch.Child = Icon("\uE73E", 14, Accent);
@@ -79,6 +83,7 @@ internal sealed partial class BrowserWindow
             var button = Clickable(tile, shade + " background", () =>
             {
                 state.StartColor = shade;
+                state.CustomStartColor = true;
                 UpdateStartColor();
                 Dirty();
                 ShowStartOptions();
@@ -114,7 +119,7 @@ internal sealed partial class BrowserWindow
         Pop("Start page", panel, close);
     }
 
-    void StartLinks(StackPanel defaults, StackPanel center, PageState page)
+    void StartLinks(StackPanel defaults, FrameworkElement center, PageState page)
     {
         if (page.Tab.Private || state.SimpleStart) return;
         var links = state.Shortcuts.ToList();
@@ -168,7 +173,8 @@ internal sealed partial class BrowserWindow
         }
         center.SizeChanged += (_, e) =>
         {
-            for (int i = 0; i < row.Children.Count; i++) row.Children[i].Visible((i + 1) * 94 <= e.NewSize.Width);
+            // The sixth tile fits the 560 px field. There are only five gaps.
+            for (int i = 0; i < row.Children.Count; i++) row.Children[i].Visible((i + 1) * 88 + i * row.Spacing <= e.NewSize.Width);
         };
         defaults.Children.Add(row);
     }

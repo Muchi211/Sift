@@ -1,5 +1,5 @@
 Sift for Windows
-Public preview 0.6.2  |  x64  |  28 December 2026
+Public preview 0.7.0  |  x64  |  29 December 2026
 
 Start
 
@@ -7,37 +7,41 @@ You do not need an account to use or update Sift. Review the Microsoft Windows A
 
 If Sift is already installed, close all Sift windows and run the new MSI. This build upgrades the earlier per-user version and uses your existing profiles. When setup finishes, press the Windows key, type Sift and press Enter. Running the MSI again opens the installer, so use Start to open the browser.
 
-For the portable build, extract the entire ZIP to a folder and open Sift.exe. Keep the neighboring files together. For the setup build, open the included MSI to install for the current Windows user. You only need one build. Both are unsigned. If Windows blocks the preview, keep your security settings in place.
+For the portable build, extract the entire ZIP or 7z archive to a folder and open Sift.exe. Keep the neighboring files together. For the setup build, open the included MSI to install for the current Windows user. The smaller 7z has the same files as the portable ZIP. You only need one build. The Windows executables are unsigned. If Windows blocks the preview, keep your security settings in place.
 
 The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or use your Windows account to sign you into websites.
 
-What changed in 0.6.2
+What changed in 0.7.0
 
-NoMusic remembers the power switch and model. Press Ctrl+Alt+F to see the actual player status. Ctrl+Shift+E opens the updated extension controls. Tab and menu transitions are shorter and repeated actions skip animation.
+A new tab starts with one field for a website, search or command. Enter “privacy settings” or “open NoMusic” for a local action. Choose the web result below the command if you want to search for those words.
+
+Press Ctrl+S to hide or restore the tab column, or Ctrl+K to find a tab or tool. Pin a tab from its right-click menu. Close the selected tab with ×, or hover over another tab to reveal its close button.
+
+Press Ctrl+, for Settings. Search across all categories or choose General > Show full toolbar to restore the earlier toolbar and start layout. Existing profiles, extensions, bookmarks and website data remain in place.
 
 Compact layout
 
 The toolbar and tab rows start in compact mode. Choose Settings > Tabs > Compact controls to change the spacing. You can also reach split view, spaces, tab duplication and reading mode from Ctrl+K.
 
-On the start page, select Ctrl K in the search field or press Ctrl+K to find an open tab or tool. The tab highlight moves while labels and close targets stay still. Menus, panels and the start page open with short transitions. Settings > Tabs > Reduce animations turns those effects off. The Windows animation preference is also respected.
+Press Ctrl+K to find an open tab or tool. The tab highlight moves while labels and close targets stay still. Menus, panels and the start page open with short transitions. Settings > Tabs > Reduce animations turns those effects off. The Windows animation preference is also respected.
 
 Tab switching and search reuse more of the interface. The PDF viewer draws visible pages first during scrolling. YouTube monitoring and paused NoMusic playback do less background work.
 
 What changed in 0.6.0
 
-Press Ctrl+Shift+E or select the puzzle piece to manage extensions. Press Ctrl+Alt+B for the new media blocking options. Press Ctrl+O to read local files and Ctrl+F to search a PDF. Select the pencil on a start page to change the background, choose Search only or add up to six website shortcuts. These shortcuts stay out of private tabs.
+Press Ctrl+Shift+E or select the puzzle piece to manage extensions. Press Ctrl+Alt+B for the new media blocking options. Press Ctrl+O to read local files and Ctrl+F to search a PDF. Go to Settings > General > Customize start page to change the background, choose Search only or add up to six website shortcuts. These shortcuts stay out of private tabs.
 
 Menus and Windows defaults
 
-Click the three dots, press Alt+F or press F10. Click a group to see its actions, then use Back or Left to return. Escape closes the menu. Click any tab or toolbar button to go there directly from a side panel. Settings groups controls under General, Tabs, Privacy and Tools. Its search field looks through every group.
+Click the three dots, press Alt+F or press F10. Click a group to see its actions, then use Back or Left to return. Escape closes the menu. Click any tab or toolbar button to go there directly from a side panel. Settings groups controls under General, Tabs, Browsing, Privacy, Extensions and About. Its search field looks through every group.
 
 The installed app is available in Windows Default apps. In Sift, choose Settings > General > Default browser, then select Sift and Set default in Windows. You can also press Ctrl+K and type "default browser". If Windows offers individual associations, choose Sift for HTTP and HTTPS. Choose .htm and .html only if you want local pages to use Sift's restricted offline viewer. External links use your startup profile. Windows keeps your previous defaults until you choose new ones. The portable folder does not register a browser.
 
-New profiles follow the Windows color setting. Your existing Light or Dark choice is preserved. Choose Menu > Appearance > System or right-click the moon or sun and select System. Use the layout button at the bottom of the sidebar or Settings > Tabs > Tab position to choose Left, Compact or Top.
+New profiles follow the Windows color setting. Your existing Light or Dark choice is preserved. Choose Menu > Appearance > System or right-click the moon or sun on the full toolbar and select System. Use the layout button at the bottom of the sidebar or Settings > Tabs > Tab position to choose Left, Compact or Top.
 
 Everyday controls
 
-Use the moon or sun button in the toolbar for dark or light mode. Ctrl+Shift+U does the same. Settings > Appearance also lets you follow Windows. Some websites have their own appearance setting. Type a feature name in Settings or press Ctrl+K to search tabs and browser tools.
+Press Ctrl+Shift+U for dark or light mode. Settings > General also lets you follow Windows. Some websites have their own appearance setting. Type a feature name in Settings or press Ctrl+K to search tabs and browser tools.
 
 Click × on a tab, middle-click it or use Ctrl+W. Right-click to duplicate, pin or close other tabs. Bulk close keeps pinned tabs, the other browsing mode and tabs with active website downloads. Ctrl+Shift+T reopens the most recently closed regular website. Closing the last page leaves a new tab. Closing that blank tab can close the window.
 
@@ -75,7 +79,7 @@ The first upgrade from 0.1.0 requires the MSI once. In 0.2.0 or 0.2.1, select Ch
 
 Search and browser tools
 
-New tabs open with one search field. Select the icon inside the search field for search and text options. Google is the default for new profiles. Existing profiles switch to Google once. Dark mode remains available in Settings along with Reduce animations. Use Ctrl+S to fold or expand the sidebar and Ctrl+L to see the full address.
+New tabs open with one search field. Use Settings > General for search and Settings > Browsing for text view. Google is the default for new profiles. Existing profiles switch to Google once. Dark mode remains available in Settings along with Reduce animations. Use Ctrl+S to fold or expand the sidebar and Ctrl+L to see the full address.
 
 Open the three-dot menu for profiles, bookmarks, history, downloads, extensions and updates.
 
@@ -151,7 +155,7 @@ Ctrl+J      Downloads
 Ctrl+W      Close tab
 Ctrl+,      Settings
 
-See Settings > Privacy and licenses or the Notices folder for source credits, component terms and details of network activity. Sift is an independent adaptation of Search by Office Commun.
+See Settings > About > Privacy and licenses or the Notices folder for source credits, component terms and details of network activity. Sift is an independent adaptation of Search by Office Commun.
 
 Official WebView2 Runtime
 https://developer.microsoft.com/microsoft-edge/webview2/

@@ -172,6 +172,9 @@ public sealed class Session
         get; set;
     }
     public bool YouTubeProtection { get; set; } = true;
+    public bool Quiet { get; set; } = true;
+    public bool SidebarHidden { get; set; }
+    public bool CustomStartColor { get; set; }
     public bool CompactControls { get; set; } = true;
     public bool TopTabs
     {
@@ -194,7 +197,7 @@ public sealed class Session
     {
         get; set;
     }
-    public string StartColor { get; set; } = "Mist";
+    public string StartColor { get; set; } = "Plain";
     public bool SimpleStart { get; set; }
     public List<Link> Shortcuts { get; set; } = [];
     public bool PrivateByDefault { get; set; }
@@ -225,7 +228,7 @@ public sealed class Session
     public List<Link> History { get; set; } = [];
     public int WindowWidth { get; set; } = 1230;
     public int WindowHeight { get; set; } = 825;
-    public double SideWidth { get; set; } = 216;
+    public double SideWidth { get; set; } = 232;
     [JsonIgnore] public Space Here => Spaces[Index];
     [JsonIgnore] public IEnumerable<BrowserTab> All => Spaces.SelectMany(s => s.Tabs);
     public void Normalize()
@@ -274,14 +277,14 @@ public sealed class Session
         if (SleepMinutes is not (0 or 1 or 5 or 15 or 30 or 60))
             SleepMinutes = 30;
         Exceptions = (Exceptions ?? []).Where(h => !string.IsNullOrEmpty(h)).Distinct().ToList();
-        if (StartColor is not ("Mist" or "Sage" or "Sand" or "Lilac" or "Plain")) StartColor = "Mist";
+        if (StartColor is not ("Mist" or "Sage" or "Sand" or "Lilac" or "Plain")) StartColor = "Plain";
         Shortcuts = (Shortcuts ?? []).Where(Valid).DistinctBy(l => l.Url).Take(6)
             .Select(l => l with { Title = Navigation.Clean(l.Title, 50) }).ToList();
         Bookmarks = (Bookmarks ?? []).Where(Valid).ToList();
         History = (History ?? []).Where(Valid).Take(1500).ToList();
         WindowWidth = Math.Clamp(WindowWidth, 700, 7680);
         WindowHeight = Math.Clamp(WindowHeight, 480, 4320);
-        SideWidth = Math.Clamp(SideWidth, 170, 360);
+        SideWidth = Math.Clamp(SideWidth, 160, 440);
     }
     private static bool Valid(Link l) => l != null && l.Title != null && Navigation.Web(l.Url);
     public void Record(BrowserTab t)

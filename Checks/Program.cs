@@ -29,7 +29,7 @@ try
         new Link("safe", "https://example.com/", default), new Link("again", "https://example.com/", default),
         new Link("file", "file:///test.txt", default)] };
     custom.Normalize();
-    Check("Start page rejects duplicates and file shortcuts", custom.StartColor == "Mist" && custom.Shortcuts is [{ Title: "safe" }]);
+    Check("Start page rejects duplicates and file shortcuts", custom.StartColor == "Plain" && custom.Shortcuts is [{ Title: "safe" }]);
     await TransferChecks.Run(dir, Check, args.Contains("--network"));
     if (Array.IndexOf(args, "--update") is int index && index >= 0)
         UpdateChecks.Run(args[index + 1], dir, Check);
@@ -97,6 +97,16 @@ try
     migration.Normalize();
     Check("Future search choice retained", migration.Engine == "Bing");
     Check("Subdomain blocked", Shield.Blocks("ad.doubleclick.net", "example.com"));
+    Check("Mixed-case DNS labels and a trailing dot", Shield.Blocks("cdn.Ad.DOUBLECLICK.net.", "example.org"));
+    Check("Similar-looking top site is third party", Shield.Blocks("cdn.doubleclick.net", "notdoubleclick.net"));
+    Check("Case-insensitive first party", !Shield.Blocks("cdn.doubleclick.net", "www.DOUBLECLICK.NET"));
+    Check("Empty site and root host stay unfiltered", !Shield.Blocks("doubleclick.net", "") && !Shield.Blocks(".", "example.org"));
+    long beforeLookups = GC.GetAllocatedBytesForCurrentThread();
+    int matches = 0;
+    for (int i = 0; i < 10_000; i++)
+        if (Shield.Blocks("asset.cdn.example.doubleclick.net", "example.com")) matches++;
+    long lookupBytes = GC.GetAllocatedBytesForCurrentThread() - beforeLookups;
+    Check("Ten thousand repeated host checks avoid per-label allocations", matches == 10_000 && lookupBytes < 1024);
     Check("Direct visit allowed", !Shield.Blocks("www.doubleclick.net", "doubleclick.net"));
     Check("Suffix boundary", !Shield.Blocks("notdoubleclick.net", "example.com"));
     Check("First party exemption", !Shield.Blocks("cdn.segment.com", "www.segment.com"));

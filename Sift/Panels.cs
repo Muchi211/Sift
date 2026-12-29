@@ -5,6 +5,7 @@ internal sealed partial class BrowserWindow
     void ShowPanel(string type)
     {
         if (type == "Downloads") { ShowDownloads(); return; }
+        if (type == "Settings") { ShowSettings(); return; }
         var panel = GridOf(null, [Auto, Auto, Star()]);
         var top = GridOf([Star(), Auto]);
         top.Padding = new(20, 14, 13, 10);
@@ -16,91 +17,6 @@ internal sealed partial class BrowserWindow
         var search = new TextBox { PlaceholderText = "Search " + type.ToLowerInvariant(), Margin = new(18, 3, 18, 10), IsSpellCheckEnabled = false, MaxLength = 255 };
         Name(search, "Search " + type, false);
         var scroll = panel.Add(Scroller(content), 0, 2);
-        if (type == "Settings")
-        {
-            Settings(content);
-            panel.Add(search, 0, 1);
-            search.CornerRadius = new(8);
-            search.PlaceholderText = "Search all settings";
-            var topics = GridOf([Star(), Star(), Star(), Star()]);
-            topics.Margin = new(18, 0, 18, 7);
-            topics.ColumnSpacing = 3;
-            panel.RowDefinitions.Insert(2, new RowDefinition { Height = Auto });
-            Grid.SetRow(scroll, 3);
-            panel.Add(topics, 0, 2);
-            string[] names = ["General", "Tabs", "Privacy", "Tools"];
-            int active = 0;
-            // Searches span all categories. Keep labels, values and descriptions
-            // together when filtering and restore the selected page on clearing.
-            string TextFor(DependencyObject element)
-            {
-                if (element is TextBlock label) return label.Text;
-                if (element is Panel group) return string.Join(" ", group.Children.Select(c => TextFor(c)));
-                if (element is ContentControl control && control.Content is DependencyObject child)
-                    return AutomationProperties.GetName(control) + " " + TextFor(child);
-                return AutomationProperties.GetName(element);
-            }
-            var sections = new List<(List<UIElement> Items, string Label, int Page, Border? Divider)>();
-            Border? divider = null;
-            foreach (var item in content.Children)
-            {
-                if (item is Border rule) { divider = rule; continue; }
-                if (item is TextBlock { FontSize: 14, TextWrapping: TextWrapping.NoWrap } heading)
-                {
-                    int page = heading.Text switch
-                    {
-                        "Tab layout" or "Tabs" => 1,
-                        "Privacy" or "Site permissions" or "Content blocking" => 2,
-                        "Downloads" or "Extensions and passwords" or "Sift for Windows" => 3,
-                        _ => 0
-                    };
-                    sections.Add(([], "", page, divider));
-                    divider = null;
-                }
-                var section = sections[^1];
-                section.Items.Add(item);
-                sections[^1] = (section.Items, section.Label + " " + TextFor(item), section.Page, section.Divider);
-            }
-            var empty = Prose("No matching settings");
-            content.Children.Add(empty);
-            void Filter()
-            {
-                var query = search.Text.Trim();
-                bool all = query.Length > 0, found = false;
-                foreach (var section in sections)
-                {
-                    bool match = all ? section.Label.Contains(query, StringComparison.OrdinalIgnoreCase) : section.Page == active;
-                    section.Divider?.Visible(match && found);
-                    foreach (var element in section.Items) element.Visible(match);
-                    found |= match;
-                }
-                foreach (var chip in topics.Children.OfType<Button>())
-                {
-                    bool chosen = !all && Grid.GetColumn(chip) == active;
-                    chip.Background = chosen ? ActiveTab : Clear;
-                    ((TextBlock)chip.Content).Foreground = chosen ? Accent : Muted;
-                    AutomationProperties.SetItemStatus(chip, chosen ? "Selected" : "");
-                }
-                empty.Visible(!found);
-                scroll.ChangeView(null, 0, null, true);
-            }
-            for (int i = 0; i < names.Length; i++)
-            {
-                int n = i;
-                var button = topics.Add(Clickable(Text(names[n], 13, Ink, true), names[n] + " settings", () =>
-                {
-                    active = n;
-                    if (search.Text.Length > 0) search.Text = "";
-                    Filter();
-                }, 34, false), i);
-                button.Padding = new(2, 0, 2, 0);
-                button.Resources["ButtonBackgroundPointerOver"] = Wash;
-            }
-            search.TextChanged += (_, _) => Filter();
-            Filter();
-            Pop(type, panel, x);
-            return;
-        }
         if (type == "Shortcuts")
         {
             panel.Add(search, 0, 1);
@@ -132,7 +48,7 @@ internal sealed partial class BrowserWindow
             if (!history)
                 content.Children.Add(RowLink("\uE710", "Add a bookmark", "", () => BookmarkEditor(null)));
             else if (!state.Remember)
-                content.Children.Add(RowLink("\uE713", "History is off", "Settings", () => ShowPanel("Settings")));
+                content.Children.Add(RowLink("\uE713", "History is off", "Settings", () => ShowSettings(PreferencesPage.Browsing)));
             var links = collection.Where(l => Match(l.Title) || Match(l.Url)).ToList();
             if (links.Count == 0)
                 content.Children.Add(Prose(search.Text != "" ? "No matches" : history ?
@@ -214,20 +130,97 @@ internal sealed partial class BrowserWindow
         AutomationProperties.SetItemStatus(choice, selected);
         return choice;
     }
-    void Settings(StackPanel content)
+    // Port of Search's Settings.swift card. A rail and a single scroll surface
+    // share one row index, so search results always contain the live controls.
+    enum PreferencesPage { General, Tabs, Browsing, Privacy, Extensions, About }
+    sealed record SettingsRow(FrameworkElement Control, Border? Divider, TextBlock? Note, string Words);
+    sealed record SettingsSection(int Page, string Keywords, StackPanel Body, List<SettingsRow> Rows);
+
+    void ShowSettings(PreferencesPage initial = PreferencesPage.General, string initialQuery = "")
     {
-        void Group(string title)
+        (string Name, string Icon)[] pagesList =
+        [
+            ("General", "\uE713"), ("Tabs", "\uE8A9"), ("Browsing", "\uE774"),
+            ("Privacy", "\uE72E"), ("Extensions", "\uEA86"), ("About", "\uE946")
+        ];
+        var panel = GridOf([Px(196), Star()], [Px(48), Auto, Star()]);
+        panel.VerticalAlignment = V.Stretch;
+        var rail = panel.Add(new Border { Background = Tile, BorderBrush = Line, BorderThickness = new(0, 0, 1, 0) });
+        Grid.SetRowSpan(rail, 3);
+        var title = panel.Add(Text("Settings", 13, Ink, true));
+        title.Margin = new(18, 7, 0, 0);
+        var search = panel.Add(new TextBox
         {
-            if (content.Children.Count > 0)
-                content.Children.Add(Rule());
-            content.Children.Add(Text(title, 14, Ink, true));
+            PlaceholderText = "Find a setting", Text = initialQuery,
+            MinHeight = 28, Height = 30, FontSize = 12.5, Padding = new(9, 3, 5, 3),
+            CornerRadius = new(8), Background = Ground, BorderBrush = Line,
+            IsSpellCheckEnabled = false, IsTextPredictionEnabled = false, MaxLength = 255
+        }, 0, 1);
+        Name(search, "Find a setting", false);
+        var links = Stack(2);
+        links.Margin = new(8, 0, 8, 12);
+        panel.Add(Scroller(links), 0, 2);
+        var header = panel.Add(GridOf([Auto, Star(), Auto]), 1);
+        header.Margin = new(24, 6, 12, 0);
+        header.ColumnSpacing = 10;
+        var mark = header.Add(Icon(pagesList[(int)initial].Icon, 15));
+        var caption = header.Add(Text("", 17, Ink, true), 1);
+        header.Add(Tool("\uE711", "Close panel", () => Dismiss()), 2);
+        var content = Stack(20);
+        content.Margin = new(24, 8, 24, 24);
+        var scroll = panel.Add(Scroller(content), 1, 1);
+        Grid.SetRowSpan(scroll, 2);
+
+        var sections = new List<SettingsSection>();
+        StackPanel card = null!;
+        void Group(PreferencesPage page, string heading)
+        {
+            var section = Stack(7);
+            section.Children.Add(Text(heading, 13, Ink, true));
+            card = Stack();
+            card.Background = Ground;
+            card.BorderBrush = Line;
+            card.BorderThickness = new(1);
+            card.CornerRadius = new(10);
+            section.Children.Add(card);
+            sections.Add(new((int)page, pagesList[(int)page].Name + " " + heading, section, []));
+            content.Children.Add(section);
         }
-        void Pick(string label, string[] options, string selected, Action<string> set)
+        void Add(FrameworkElement control, string words, string? note = null)
+        {
+            Border? rule = null;
+            if (card.Children.Count != 0)
+            {
+                rule = Rule();
+                rule.Margin = new(0);
+                card.Children.Add(rule);
+            }
+            control.Margin = control is TextBlock ? new(14, 10, 14, 10) : new(6, 2, 6, 2);
+            card.Children.Add(control);
+            TextBlock? detail = null;
+            if (note != null)
+            {
+                detail = Prose(note, 12);
+                detail.Margin = new(14, 0, 14, 10);
+                card.Children.Add(detail);
+            }
+            var section = sections[^1];
+            section.Rows.Add(new(control, rule, detail, $"{section.Keywords} {words} {note}"));
+        }
+        void Link(string glyph, string name, string hint, Action jump, string? note = null)
+        {
+            var button = RowLink(glyph, name, hint, jump);
+            if (button.Content is Grid line && line.Children.LastOrDefault() is TextBlock extra && Grid.GetColumn(extra) == 2)
+                extra.MaxWidth = 135;
+            Add(button, name + " " + hint, note);
+        }
+        void Pick(string label, string[] options, string selected, Action<string> set, string? note = null)
         {
             var button = ChoiceButton(label, options, selected, value => { set(value); Dirty(); });
-            content.Children.Add(button);
+            button.Background = Clear;
+            Add(button, label + " " + string.Join(' ', options), note);
         }
-        void Switch(string name, bool value, Action<bool> update)
+        void Switch(string name, bool value, Action<bool> update, string? note = null)
         {
             var row = GridOf([Star(), Auto]);
             var toggle = row.Add(new ToggleSwitch { IsOn = value, OnContent = "", OffContent = "", MinWidth = 0, Width = 52 }, 1);
@@ -235,40 +228,37 @@ internal sealed partial class BrowserWindow
             toggle.Toggled += (_, _) => { update(toggle.IsOn); Dirty(); };
             var button = row.Add(Clickable(Prose(name, 13, Ink), name, () => toggle.IsOn = !toggle.IsOn, double.NaN, false));
             button.HorizontalContentAlignment = H.Stretch;
-            button.HorizontalAlignment = H.Stretch;
-            button.MinHeight = 36;
-            button.Padding = new(6, 2, 6, 2);
+            button.MinHeight = 34;
+            button.Padding = new(8, 2, 6, 2);
             button.IsTabStop = false;
-            content.Children.Add(row);
+            Add(row, name, note);
         }
-        Group("Appearance");
-        content.Children.Add(AppearanceOptions());
-        content.Children.Add(RowLink("\uE771", "Customize start page", state.StartColor, ShowStartOptions));
-        Group("Browser");
-        content.Children.Add(RowLink("\uE774", "Default browser", DefaultBrowserStatus(), OpenDefaultApps));
+        Group(PreferencesPage.General, "Appearance");
+        Add(AppearanceOptions(), "Color theme Light Dark System Windows");
+        Switch("Show full toolbar", !Quiet, v => SetQuiet(!v));
+        Link("\uE771", "Customize start page", EffectiveStartColor, ShowStartOptions);
+        Group(PreferencesPage.General, "Browser");
+        Link("\uE774", "Default browser", DefaultBrowserStatus(), OpenDefaultApps);
         Pick("Search engine", Navigation.Engines.Keys.ToArray(), state.Engine, v => { state.Engine = v; RefreshBlanks(); });
-        content.Children.Add(RowLink("\uE80F", "Home page", state.HomePage.Length == 0 ? "New tab" : Navigation.Clean(Navigation.Authority(state.HomePage), 18), HomeEditor));
-        content.Children.Add(RowLink("\uE77B", "Profiles", Navigation.Clean(Profile.Name, 12), ShowProfiles));
-        content.Children.Add(RowLink("\uE895", "Check for updates", InstalledVersion.ToString(), OpenUpdates));
-        content.Children.Add(RowLink("\uE774", "Connection check", "", ConnectionPanel));
-        Group("Reading");
-        Switch("Open new tabs in text view", state.TextFirst, v => { state.TextFirst = v; RefreshBlanks(); });
-        content.Children.Add(Prose("Text view loads public text and links without scripts, sign-ins or video. Some sites need full pages.", 12));
-        Group("Tab layout");
+        Link("\uE80F", "Home page", state.HomePage.Length == 0 ? "New tab" : Navigation.Clean(Navigation.Authority(state.HomePage), 18), HomeEditor);
+        Link("\uE77B", "Profiles", Navigation.Clean(Profile.Name, 12), ShowProfiles);
+        Link("\uE895", "Check for updates", InstalledVersion.ToString(), OpenUpdates);
+        Link("\uE774", "Connection check", "", ConnectionPanel);
+
+        Group(PreferencesPage.Tabs, "Tab layout");
         Pick("Tab position", [LeftLayout, CompactLayout, TopLayout], ChosenLayout, ChooseLayout);
         Switch("Compact controls", state.CompactControls, SetCompactControls);
         Switch("Reduce animations", state.ReduceMotion, v => state.ReduceMotion = v);
-        content.Children.Add(RowLink("\uE80F", "Start page and shortcuts", state.SimpleStart ? "Search only" : "Essentials", ShowStartOptions));
-        Group("Tabs");
+        Link("\uE80F", "Start page and shortcuts", state.SimpleStart ? "Search only" : "Essentials", ShowStartOptions);
+        Group(PreferencesPage.Tabs, "Startup and memory");
         if (!state.PrivateByDefault)
             Switch("Reopen regular tabs at startup", state.Restore, v =>
             {
                 state.Restore = v;
-                if (!v)
-                    Save(true);
+                if (!v) Save(true);
             });
         else
-            content.Children.Add(Prose("Tab restore is off while new tabs are private by default.", 12));
+            Add(Prose("Tab restore is off while new tabs are private by default.", 12), "Tab restore private default");
         var delays = new Dictionary<string, int> { { "Never", 0 }, { "1 minute", 1 }, { "5 minutes", 5 }, { "15 minutes", 15 }, { "30 minutes", 30 }, { "1 hour", 60 } };
         Pick("Sleep idle tabs", delays.Keys.ToArray(), delays.First(kv => kv.Value == state.SleepMinutes).Key, v =>
         {
@@ -276,32 +266,33 @@ internal sealed partial class BrowserWindow
             if (state.SleepMinutes == 0)
                 foreach (var p in pages.Values)
                     Wake(p);
-        });
-        content.Children.Add(Prose("Pinned pages, active downloads and tabs playing audio stay awake.", 12));
-        Group("Downloads");
+        }, "Pinned pages, active downloads and tabs playing audio stay awake.");
+
+        Group(PreferencesPage.Browsing, "Reading");
+        Switch("Open new tabs in text view", state.TextFirst, v => { state.TextFirst = v; RefreshBlanks(); },
+            "Text view loads public text and links without scripts, sign-ins or video.");
+        Group(PreferencesPage.Browsing, "Downloads");
         Switch("Ask where to save each download", state.AskDownloadFolder, v => state.AskDownloadFolder = v);
-        content.Children.Add(RowLink("\uE896", "Downloads", "Ctrl+J", ShowDownloads));
-        content.Children.Add(Prose("Downloads are listed for this session. Clearing the list leaves your files on disk.", 12));
-        Group("Extensions and passwords");
-        content.Children.Add(RowLink("\uEA86", "Manage extensions", "Ctrl+Shift+E", ShowAddons));
-        content.Children.Add(RowLink("\uE767", "NoMusic", "Ctrl+Alt+F", ShowNoMusic));
-        content.Children.Add(RowLink("\uE890", "HaramBlur", "Ctrl+Alt+B", ShowHaramBlur));
-        content.Children.Add(RowLink("\uE72E", "iCloud Passwords", "Ctrl+Shift+P", OpenPasswords));
-        content.Children.Add(Prose("Opens Apple’s Windows app for manual use. Sift cannot see or fill your iCloud passwords.", 12));
-        Group("Privacy");
+        Link("\uE896", "Downloads", "Ctrl+J", ShowDownloads,
+            "Clearing the list for this session leaves your files on disk.");
+        Group(PreferencesPage.Browsing, "History and bookmarks");
+        Switch("Remember browsing history", state.Remember, v => state.Remember = v,
+            "Sift keeps a list of regular pages when enabled. WebView2 can still retain site data in regular tabs.");
+        Link("\uE81C", "Manage history", "Ctrl+H", () => ShowPanel("History"));
+        Link("\uE734", "Manage bookmarks", "", () => ShowPanel("Bookmarks"));
+
+        Group(PreferencesPage.Privacy, "Browsing data");
         Switch("New tabs private by default", state.PrivateByDefault, v =>
         {
             state.PrivateByDefault = v;
-            if (v)
+            if (v) { state.Restore = false; Save(true); }
+            DispatcherQueue.TryEnqueue(() =>
             {
-                state.Restore = false;
-                Save(true);
-            }
-            DispatcherQueue.TryEnqueue(() => { if (overlay == "Settings") ShowPanel("Settings"); });
+                if (sheet.Child == panel) ShowSettings(PreferencesPage.Privacy, search.Text);
+            });
             Notify(v ? "New tabs will be private. Existing tabs stay as they are." : "New tabs will use this profile's normal sign-ins.");
-        });
-        content.Children.Add(Prose("Regular tabs remember website sign-ins in this profile. Sites can expire their own sessions. Ctrl+Shift+N opens a private tab. Bookmarks, pins and downloads stay on this PC.", 12));
-        content.Children.Add(RowLink("\uE74D", "Clear browsing data", "Ctrl+Shift+Del", DataPanel));
+        }, "Regular tabs remember site sign-ins. Ctrl+Shift+N opens a private tab. Bookmarks, pins and downloaded files stay on this PC.");
+        Link("\uE74D", "Clear browsing data", "Ctrl+Shift+Del", DataPanel);
         Switch("Strict tracking prevention", state.StrictTracking, v =>
         {
             state.StrictTracking = v;
@@ -309,27 +300,148 @@ internal sealed partial class BrowserWindow
                 if (tab.Core != null)
                     SetTracking(tab.Core);
         });
-        Group("Site permissions");
-        Switch("Block website permission requests", state.BlockPermissions, v => state.BlockPermissions = v);
-        content.Children.Add(Prose("This blocks permission prompts for the camera, microphone, location and other devices. Turn it off to let WebView2 handle individual requests.", 12));
-        Group("Content blocking");
-        content.Children.Add(RowLink("\uEA18", "uBlock Origin", "Manage", ShowExtensions));
-        Switch("Block ads and trackers", state.ShieldOn, v => { state.ShieldOn = v; RenderBar(); Notify("Reload open pages to apply all changes."); });
-        Switch("YouTube ad controls", state.YouTubeProtection, v => { state.YouTubeProtection = v; Notify("Reload YouTube tabs to apply the change."); });
-        content.Children.Add(Prose($"Sift checks {Shield.Size:N0} domains locally in regular and private tabs. On YouTube, it hides ad placements, mutes detected video ads and selects Skip when available. Some ads may still play.", 12));
+        Group(PreferencesPage.Privacy, "Site permissions");
+        Switch("Block website permission requests", state.BlockPermissions, v => state.BlockPermissions = v,
+            "Block prompts for camera, microphone, location and other devices. Turn off to let WebView2 handle each request.");
+        Group(PreferencesPage.Privacy, "Content blocking");
+        Switch("Block ads and trackers", state.ShieldOn, v => { state.ShieldOn = v; RenderBar(); Notify("Reload open pages to apply all changes."); },
+            "Check domains locally in both regular and private tabs.");
+        Switch("YouTube ad controls", state.YouTubeProtection, v => { state.YouTubeProtection = v; Notify("Reload YouTube tabs to apply the change."); },
+            "Hide ad placements, mute detected video ads and select Skip when available. Some ads may still play.");
         if (state.Exceptions.Count > 0)
-            content.Children.Add(LabelButton($"Reset site exceptions ({state.Exceptions.Count})", () => { state.Exceptions.Clear(); Dirty(); RenderBar(); ShowPanel("Settings"); }));
-        Switch("Remember browsing history", state.Remember, v => state.Remember = v);
-        content.Children.Add(Prose("History and session restore control Sift’s list of pages. The WebView2 runtime can retain site data in regular tabs.", 12));
-        content.Children.Add(RowLink("\uE81C", "Manage history", "Ctrl+H", () => ShowPanel("History")));
-        content.Children.Add(RowLink("\uE734", "Manage bookmarks", "", () => ShowPanel("Bookmarks")));
-        Group("Sift for Windows");
-        content.Children.Add(RowLink("\uE765", "Keyboard shortcuts", "", () => ShowPanel("Shortcuts")));
-        content.Children.Add(RowLink("\uE946", "Privacy and licenses", "", ShowNotices));
-        content.Children.Add(Prose($"Preview {InstalledVersion}   ·   Independent Windows adaptation of Search by Office Commun. Built with WinUI 3 and Microsoft Edge WebView2.", 12));
-        content.Children.Add(Prose("Sessions and preferences stay in your Windows profile. Sift has no analytics or cloud sync. The embedded browser and websites have their own data policies.", 12));
-        if (pages.GetValueOrDefault(Current.Id)?.Core is { } c)
-            content.Children.Add(Prose("WebView2 " + c.Environment.BrowserVersionString, 12));
+            Add(LabelButton($"Reset site exceptions ({state.Exceptions.Count})", () =>
+            {
+                state.Exceptions.Clear();
+                Dirty();
+                RenderBar();
+                ShowSettings(PreferencesPage.Privacy, search.Text);
+            }), "Reset site exceptions");
+
+        Group(PreferencesPage.Extensions, "Extensions");
+        Link("\uEA86", "Manage extensions", "Ctrl+Shift+E", ShowAddons);
+        Link("\uEA18", "uBlock Origin", "Manage", ShowExtensions);
+        Link("\uE767", "NoMusic", "Ctrl+Alt+F", ShowNoMusic);
+        Link("\uE890", "HaramBlur", "Ctrl+Alt+B", ShowHaramBlur);
+        Group(PreferencesPage.Extensions, "Passwords");
+        Link("\uE72E", "iCloud Passwords", "Ctrl+Shift+P", OpenPasswords,
+            "Opens Apple’s Windows app for manual use. Sift cannot read or fill your iCloud passwords.");
+
+        Group(PreferencesPage.About, "Sift for Windows");
+        Link("\uE765", "Keyboard shortcuts", "", () => ShowPanel("Shortcuts"));
+        Link("\uE946", "Privacy and licenses", "", ShowNotices,
+            $"Preview {InstalledVersion} · Independent Windows adaptation of Search by Office Commun. Built with WinUI 3 and Microsoft Edge WebView2.");
+        var engine = pages.GetValueOrDefault(Current.Id)?.Core?.Environment.BrowserVersionString;
+        Add(Prose("Sessions and preferences stay in your Windows profile. Sift has no analytics or cloud sync. The embedded browser and websites have their own data policies.", 12),
+            "Data policies analytics cloud sync sessions", engine != null ? "WebView2 " + engine : null);
+
+        var empty = Prose("No matching settings.");
+        content.Children.Add(empty);
+        var choices = new List<(Button Button, FontIcon Mark, TextBlock Name, TextBlock Count)>();
+        int active = (int)initial;
+        bool compactRail = false;
+        void Filter()
+        {
+            string query = search.Text.Trim();
+            bool finding = query.Length > 0;
+            var terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            int[] counts = new int[pagesList.Length];
+            foreach (var section in sections)
+            {
+                bool found = false;
+                foreach (var row in section.Rows)
+                {
+                    bool show = finding ? terms.All(term => row.Words.Contains(term, StringComparison.OrdinalIgnoreCase)) : active == section.Page;
+                    row.Divider?.Visible(show && found);
+                    row.Control.Visible(show);
+                    row.Note?.Visible(show);
+                    if (!show) continue;
+                    counts[section.Page]++;
+                    found = true;
+                }
+                section.Body.Visible(found);
+            }
+            empty.Visible(counts.Sum() == 0);
+            mark.Glyph = finding ? "\uE721" : pagesList[active].Icon;
+            caption.Text = finding ? "Results for “" + query + "”" : pagesList[active].Name;
+            for (int i = 0; i < choices.Count; i++)
+            {
+                var c = choices[i];
+                bool on = !finding && i == active;
+                c.Button.Background = on ? Ground : Clear;
+                c.Button.BorderBrush = on ? Line : Clear;
+                c.Name.Foreground = c.Mark.Foreground = on ? Ink : Muted;
+                c.Count.Text = finding && counts[i] > 0 ? counts[i].ToString() : "";
+                c.Count.Visible(!compactRail && c.Count.Text.Length > 0);
+                AutomationProperties.SetItemStatus(c.Button, on ? "Selected" : c.Count.Text);
+            }
+            scroll.ChangeView(null, 0, null, true);
+        }
+        for (int i = 0; i < pagesList.Length; i++)
+        {
+            int n = i;
+            if (n == (int)PreferencesPage.Privacy || n == (int)PreferencesPage.About)
+                links.Children.Add(Rule());
+            var line = GridOf([Px(16), Star(), Auto]);
+            line.ColumnSpacing = 9;
+            var glyph = line.Add(Icon(pagesList[n].Icon, 12, Muted));
+            var name = line.Add(Text(pagesList[n].Name, 13), 1);
+            var count = line.Add(Text("", 11, Muted), 2);
+            var choose = Clickable(line, pagesList[n].Name + " settings", () =>
+            {
+                active = n;
+                if (search.Text.Length > 0) search.Text = "";
+                else Filter();
+            }, 30);
+            choose.HorizontalContentAlignment = H.Stretch;
+            choose.Padding = new(10, 0, 10, 0);
+            choose.CornerRadius = new(8);
+            choose.BorderThickness = new(1);
+            choices.Add((choose, glyph, name, count));
+            links.Children.Add(choose);
+        }
+        // Retain the same controls and focus when a window is too narrow for the rail.
+        void ResizeRail(bool small)
+        {
+            compactRail = small;
+            panel.ColumnDefinitions[0].Width = Px(small ? 56 : 196);
+            title.Visible(!small);
+            rail.Margin = new(0, small ? 48 : 0, 0, 0);
+            Grid.SetRow(search, small ? 0 : 1);
+            Grid.SetColumnSpan(search, small ? 2 : 1);
+            search.Margin = small ? new(12, 5, 54, 4) : new(9, 0, 9, 12);
+            mark.Visible(!small);
+            caption.Visible(!small);
+            header.HorizontalAlignment = small ? H.Right : H.Stretch;
+            content.Margin = small ? new(10, 6, 10, 16) : new(24, 8, 24, 24);
+            foreach (var c in choices)
+            {
+                c.Name.Visible(!small);
+                c.Count.Visible(!small && c.Count.Text.Length > 0);
+                ((Grid)c.Button.Content).ColumnSpacing = small ? 0 : 9;
+            }
+        }
+        panel.SizeChanged += (_, e) =>
+        {
+            if (compactRail != (e.NewSize.Width < 590)) ResizeRail(e.NewSize.Width < 590);
+        };
+        search.TextChanged += (_, _) => Filter();
+        panel.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && search.Text.Length > 0 && !MenuOpen)
+            {
+                search.Text = "";
+                e.Handled = true;
+            }
+            if (e.Key == Key.F && KeyboardModifiers() == VirtualKeyModifiers.Control)
+            {
+                search.Focus(FocusState.Programmatic);
+                search.SelectAll();
+                e.Handled = true;
+            }
+        };
+        ResizeRail(root.ActualWidth < 618);
+        Filter();
+        Pop("Settings", panel, search);
     }
 
     bool clearing;

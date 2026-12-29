@@ -208,7 +208,7 @@ internal sealed partial class BrowserWindow
             if (!e.IsNewDocument) QueueMusic(p);
             Changed();
         };
-        core.HistoryChanged += (_, _) => { if (Live()) Changed(); };
+        core.HistoryChanged += (_, _) => { if (Live() && Current == p.Tab) RequestRedraw(); };
         core.DocumentTitleChanged += (_, _) =>
         {
             if (!Live() || p.Failure != null)
@@ -266,7 +266,7 @@ internal sealed partial class BrowserWindow
                 if (Live() && core.Source == source)
                 {
                     p.Favicon = img;
-                    Changed();
+                    RequestRedraw();
                 }
             }
             catch { /* A missing site icon keeps its initial. */ }
@@ -291,7 +291,7 @@ internal sealed partial class BrowserWindow
             if (!Live()) return;
             p.Playing = core.IsDocumentPlayingAudio;
             if (p.Playing) QueueMusic(p);
-            Changed();
+            RequestRedraw();
         };
         core.ProcessFailed += (_, e) =>
         {
@@ -564,10 +564,12 @@ internal sealed partial class BrowserWindow
             bool asleep = await c.TrySuspendAsync();
             if (p.Disposed || p.Core != c)
                 return;
-            p.Sleeping = asleep;
+            if (!asleep) return;
+            p.Sleeping = true;
             if (p.Frame.Visibility == Visibility.Visible)
                 Wake(p);
-            Changed();
+            else
+                RequestRedraw();
         }
         catch { }
         finally { p.Suspending = false; }
@@ -581,7 +583,7 @@ internal sealed partial class BrowserWindow
             p.Core?.Resume();
             p.Sleeping = false;
             QueueMusic(p);
-            Changed();
+            RequestRedraw();
         }
         catch { }
     }
