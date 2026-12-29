@@ -15,17 +15,27 @@ internal sealed partial class BrowserWindow
         async Task InvokeClose(BrowserTab tab, string label)
         {
             var cell = cells.Single(c => c.Tab == tab);
+            if (Quiet && !cell.Selected)
+            {
+                cell.Hit!.Focus(FocusState.Keyboard);
+                await PumpUntil(() => cell.Close!.Opacity == 1);
+                check("Keyboard navigation reveals the inactive tab's close control",
+                    cell.Close is { Opacity: 1, IsHitTestVisible: true });
+            }
             if (FrameworkElementAutomationPeer.CreatePeerForElement(cell.Close!) is ButtonAutomationPeer peer)
                 peer.Invoke();
             await PumpUntil(() => !Here.Tabs.Contains(tab));
             check(label, !Here.Tabs.Contains(tab) && !pages.ContainsKey(tab.Id));
             if (Here.Tabs.Contains(tab)) CloseTab(tab);
         }
-        bool VisibleButtons() => cells.Count == Here.Tabs.Count && cells.All(c =>
+        bool UsableButtons() => cells.Count == Here.Tabs.Count && cells.All(c =>
             c.Hit is { IsLoaded: true, ActualWidth: >= 22 } &&
             c.Close is { IsLoaded: true, ActualWidth: >= 24, ActualHeight: >= 24,
-                Visibility: Visibility.Visible, Opacity: 1, IsHitTestVisible: true } &&
-            c.Hit.ActualWidth + c.Close.ActualWidth <= c.Host.ActualWidth + 1 &&
+                Visibility: Visibility.Visible, IsTabStop: true } &&
+            (Quiet && !c.Selected && !c.Hovered && c.Hit.FocusState == FocusState.Unfocused &&
+                c.Close.FocusState == FocusState.Unfocused ? c.Close is { Opacity: 0, IsHitTestVisible: false }
+                    : c.Close is { Opacity: 1, IsHitTestVisible: true }) &&
+            c.Hit.ActualWidth + (c.Close.IsHitTestVisible ? c.Close.ActualWidth : 0) <= c.Host.ActualWidth + 1 &&
             AutomationProperties.GetName(c.Close).StartsWith("Close "));
 
         async Task CheckSidebarActions(string action, string panel)
@@ -37,7 +47,7 @@ internal sealed partial class BrowserWindow
             check(mode + " sidebar keeps four distinct accessible actions", buttons.Length == 4 &&
                 buttons.All(b => b is { IsLoaded: true, ActualWidth: >= 24, ActualHeight: >= 28, IsHitTestVisible: true }) &&
                 settings != null && Named("Spaces") != null && Named("Tab layout") != null && Named("Search tabs") != null &&
-                (Folded ? buttons.All(b => b.Content is FontIcon) :
+                (Folded || Quiet ? buttons.All(b => b.Content is FontIcon) :
                     settings.Content is Grid label && label.Children.OfType<TextBlock>().Any(t => t.Text == "Settings")));
             if (Named(action) is Button target &&
                 FrameworkElementAutomationPeer.CreatePeerForElement(target) is ButtonAutomationPeer peer)
@@ -55,8 +65,13 @@ internal sealed partial class BrowserWindow
         var tall = cells[0].Host.ActualHeight;
         SetCompactControls(true);
         root.UpdateLayout();
-        check("Compact controls reduce row and toolbar height without changing the page", head.Height == 40 &&
-            cells[0].Host.ActualHeight < tall && cells[0].Close!.Height >= 28 && pages[first.Id] == firstPage);
+        check("Compact controls reduce row and toolbar height without changing the page", head.Height == (Quiet ? 34 : 40) &&
+            cells[0].Host.ActualHeight < tall && cells[0].Close!.Height >= 24 && pages[first.Id] == firstPage);
+        if (Quiet)
+            check("Search row geometry and neutral selection wash",
+                tall == 36 && cells[0].Host.ActualHeight == 28 && cells[0].Host.CornerRadius.TopLeft == 9 &&
+                cells[0].Title?.FontSize == 12.5 && cells[0].Marker.Background == SelectedFill &&
+                cells[0].Close!.Width == 30 && tabColumn.Spacing == 2);
         SetCompactControls(density);
         await Task.Delay(80);
         var original = cells.Single(c => c.Tab == first).Hit;
@@ -73,7 +88,17 @@ internal sealed partial class BrowserWindow
         NewTab("", true);
         var secret = Current;
         await Capture("tab-close");
-        check("Every vertical tab has a separate, visible close target", VisibleButtons());
+        check("Vertical tabs keep separate select and close targets", UsableButtons());
+        if (Quiet)
+        {
+            var other = cells.Single(c => c.Tab == middle);
+            other.Hovered = true;
+            UpdateQuietRow(other);
+            check("Hover reveals the close button without touching selection", UsableButtons() &&
+                other.Close!.Opacity == 1 && !other.Selected && Current == secret);
+            other.Hovered = false;
+            UpdateQuietRow(other);
+        }
         var draft = pages[middle.Id].Input!;
         draft.Text = "unsent";
         for (int i = 0; i < 18; i++)
@@ -85,7 +110,7 @@ internal sealed partial class BrowserWindow
             pages[middle.Id].Input == draft && draft.Text == "unsent");
         check("Only the selected tab has an accent and it cannot intercept clicks",
             cells.All(c => c.Selected == (c.Tab == Current) && !c.Marker.IsHitTestVisible &&
-                c.Marker.Opacity == (c.Selected ? 1 : 0)) && cells.First().Hit == original && VisibleButtons());
+                  c.Marker.Opacity == (c.Selected ? 1 : 0)) && cells.First().Hit == original && UsableButtons());
         state.ReduceMotion = true;
         Select(first);
         Select(secret);
@@ -118,20 +143,36 @@ internal sealed partial class BrowserWindow
 
         var pinned = Here.Add();
         Here.Pin(pinned);
+        if (Quiet)
+        {
+            var pins = Enumerable.Range(0, 4).Select(_ => Here.Add(focus: false)).ToArray();
+            foreach (var pin in pins) Here.Pin(pin);
+            Rebuild();
+            await Capture("tab-pins");
+            var rows = (tabColumn.Children[0] as StackPanel)?.Children.OfType<Grid>().ToArray() ?? [];
+            check("Search pin rows balance five tiles and preserve distinct close targets",
+                rows.Length == 2 && rows[0].Children.Count == 3 && rows[1].Children.Count == 2 &&
+                rows.All(g => g.ColumnSpacing == 4) && UsableButtons() &&
+                cells.Where(c => c.Pinned).All(c => c.Host.ActualHeight == PinHeight));
+            foreach (var pin in pins) Here.Tabs.Remove(pin);
+        }
         state.Folded = true;
+        ResizeBar();
         Rebuild();
         await Capture("tab-folded");
-        check("Pinned and compact tabs retain visible close buttons", VisibleButtons());
+        check("Pinned and compact tabs retain accessible close buttons", UsableButtons());
         await CheckSidebarActions("Settings", "Settings");
         await InvokeClose(pinned, "Pinned tab closes from the compact sidebar");
         state.Folded = false;
         state.TopTabs = true;
+        ResizeBar();
         Select(secret);
         await Capture("tab-strip");
-        check("Every horizontal tab has a visible close button", VisibleButtons());
+        check("Every horizontal tab retains its close button", UsableButtons());
         await InvokeClose(secret, "Active private tab closes from the strip");
         check("Private close preserves the regular tab without an undo entry", Current == first && closed.Count == 0);
         state.TopTabs = false;
+        ResizeBar();
         Rebuild();
 
         NewTab();

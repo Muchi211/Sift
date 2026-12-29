@@ -7,7 +7,7 @@ internal sealed partial class BrowserWindow
         if (!ready || quitting)
             return;
         var profile = Profile;
-        var show = root.ActualWidth >= 720;
+        var show = !Quiet && root.ActualWidth >= 720;
         profileButton.Visible(show);
         if (show && profileButton.Tag as LocalProfile != profile)
         {

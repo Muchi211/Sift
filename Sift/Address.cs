@@ -5,8 +5,14 @@ internal sealed partial class BrowserWindow
     readonly Microsoft.UI.Xaml.Media.Imaging.BitmapImage NewTabMark = new(new Uri("ms-appx:///SiftMark.png"));
     void Blank(PageState p)
     {
+        if (p.Input != null) p.Draft = p.Input.Text;
         p.FirstBookmark = state.Bookmarks.FirstOrDefault();
         p.FirstVisit = state.History.FirstOrDefault();
+        if (Quiet)
+        {
+            AddressField(p.Tab, false, p);
+            return;
+        }
         var wrap = GridOf(null, [Star(.82), Auto, Star(1.18)]);
         wrap.Background = p.Tab.Private ? privateFill : startFill;
         var center = Stack(9);
@@ -229,8 +235,7 @@ internal sealed partial class BrowserWindow
         sheet.Child = null;
         sheet.Visible(false);
         shade.Visible(false);
-        if (focus && pages.TryGetValue(Current.Id, out var p) && p.View != null && p.Article == null)
-            p.View.Focus(FocusState.Programmatic);
+        if (focus && pages.TryGetValue(Current.Id, out var p)) FocusPage(p);
     }
     void Pop(string type, FrameworkElement body, Control? focus = null)
     {
@@ -249,7 +254,11 @@ internal sealed partial class BrowserWindow
         sheet.BorderThickness = new(1);
         sheet.CornerRadius = new(14);
         sheet.TabFocusNavigation = ModalSheet ? KeyboardNavigationMode.Cycle : KeyboardNavigationMode.Local;
-        shade.Visible(ModalSheet);
+        bool cover = Quiet && type is ("Address" or "Tabs");
+        shade.IsHitTestVisible = ModalSheet || cover;
+        shade.Background = cover ? Ground : Brush(0, Night ? (byte)102 : (byte)44);
+        shade.Opacity = cover && !Current.IsBlank ? .74 : 1;
+        shade.Visible(ModalSheet || cover);
         sheet.Visible(true);
         PlaceOverlay();
         if (opening) Fade(body);
@@ -270,13 +279,43 @@ internal sealed partial class BrowserWindow
     void PlaceOverlay()
     {
         bool address = overlay is "Address" or "Tabs";
-        bool dialog = ModalSheet;
+        bool settings = overlay == "Settings";
+        bool dialog = ModalSheet || settings;
+        // Tint just the page, leaving all of the tab and window controls
+        // visible and clickable. A click on the tint closes the field.
+        if (Quiet && address && stage.IsLoaded)
+        {
+            var pos = stage.TransformToVisual(root).TransformPoint(default);
+            shade.Margin = new(Math.Max(0, pos.X), Math.Max(0, pos.Y),
+                Math.Max(0, root.ActualWidth - pos.X - stage.ActualWidth),
+                Math.Max(0, root.ActualHeight - pos.Y - stage.ActualHeight));
+            shade.CornerRadius = stage.CornerRadius;
+        }
+        else
+        {
+            shade.Margin = new(0);
+            shade.CornerRadius = new(0);
+        }
         sheet.HorizontalAlignment = address || dialog ? H.Center : H.Right;
         sheet.VerticalAlignment = address ? V.Top : dialog ? V.Center : V.Stretch;
-        double top = address ? Math.Clamp(root.ActualHeight * .165, 49, 140) : full ? 12 : head.Height + 2;
-        sheet.Width = Math.Max(150, Math.Min(overlay == "Extension options" ? dashboardWidth : overlay == "Review extension" ? 490 : overlay is "Add-ons" or "Extension details" ? 432 : overlay == "Notices" ? 630 : address ? 560 : dialog ? 390 : overlay == "Settings" ? 444 : 410, root.ActualWidth - 26));
-        sheet.MaxHeight = Math.Max(100, root.ActualHeight - top - 22);
+        double top = address ? Quiet ? Math.Max(49, (root.ActualHeight - CentrePadding - AddressHeight) / 2) :
+            Math.Clamp(root.ActualHeight * .165, 49, 140) : full ? 12 : head.Height + 2;
+        sheet.Width = Math.Max(150, Math.Min(overlay == "Extension options" ? dashboardWidth : overlay == "Review extension" ? 490 : overlay is "Add-ons" or "Extension details" ? 432 : overlay == "Notices" ? 630 : address ? AddressWidth : settings ? 720 : dialog ? 390 : 410, root.ActualWidth - 26));
+        double available = Math.Max(100, root.ActualHeight - top - 22);
+        sheet.MaxHeight = settings ? Math.Min(540, available) : available;
+        sheet.Height = settings ? sheet.MaxHeight : double.NaN;
         sheet.Margin = new(12, top, 12, 14);
+        if (Quiet && address && stage.IsLoaded && stage.ActualWidth >= 180)
+        {
+            // Use the same coordinates as a fresh tab, including horizontal
+            // tabs, a resized sidebar and a narrow window.
+            var page = stage.TransformToVisual(root).TransformPoint(default);
+            double y = Math.Max(page.Y + 8, page.Y + (stage.ActualHeight - CentrePadding - AddressHeight) / 2);
+            sheet.Width = Math.Min(AddressWidth, stage.ActualWidth - 28);
+            sheet.MaxHeight = Math.Max(80, root.ActualHeight - y - 14);
+            sheet.Margin = new(Math.Max(0, page.X) + 14, y,
+                Math.Max(0, root.ActualWidth - page.X - stage.ActualWidth) + 14, 14);
+        }
     }
     void ShowAddress(bool tabsOnly = false)
     {
@@ -284,37 +323,124 @@ internal sealed partial class BrowserWindow
         if (!tabsOnly && current.IsBlank && pages.GetValueOrDefault(current.Id)?.Input is { } freshInput)
         {
             Dismiss(false);
-            freshInput.Focus(FocusState.Programmatic);
-            freshInput.SelectAll();
+            void FocusFresh()
+            {
+                if (quitting || overlay != null || MenuOpen || Current != current ||
+                    pages.GetValueOrDefault(current.Id)?.Input != freshInput) return;
+                freshInput.Focus(FocusState.Programmatic);
+                freshInput.SelectAll();
+            }
+            if (freshInput.IsLoaded) FocusFresh();
+            else DispatcherQueue.TryEnqueue(() => FocusFresh());
             return;
         }
+        AddressField(current, tabsOnly);
+    }
+
+    // Adapted from Office Commun's Omnibox.swift and Design.swift (MIT).
+    // The field stays on its own baseline as offers appear underneath.
+    const double AddressWidth = 560, AddressHeight = 50, CentrePadding = 60;
+    void AddressField(BrowserTab current, bool tabsOnly, PageState? blank = null)
+    {
+        bool quiet = Quiet;
         var initial = tabsOnly ? "" : current.Url;
+        if (blank != null) initial = blank.Draft;
         var frame = GridOf(null, [Auto, Auto, Star()]);
         var row = GridOf([Auto, Star(), Auto]);
-        row.Padding = new(18, 8, 10, 8);
-        row.Add(Icon(tabsOnly ? "\uE8A9" : "\uE721", 18, Muted));
+        if (quiet)
+        {
+            row.Height = AddressHeight;
+            row.Padding = new(22, 0, 22, 0);
+            row.Background = Clear;
+            if (current.Private)
+            {
+                var lockMark = row.Add(Icon("\uE72E", 14, Muted));
+                lockMark.Margin = new(0, 0, 8, 0);
+                Name(lockMark, "Private tab");
+            }
+        }
+        else
+        {
+            row.Padding = new(18, 8, 10, 8);
+            row.Add(Icon(tabsOnly ? "\uE8A9" : "\uE721", 18, Muted));
+        }
+        string prompt = tabsOnly ? "Switch to an open tab" : blank == null ? "This tab: enter a web address" :
+            current.Private ? "Private tab · Enter a web address" : "Enter a web address";
         var box = row.Add(new TextBox
         {
             Text = initial,
-            PlaceholderText = tabsOnly ? "Search tabs and browser tools" : "Search " + state.Engine + " or enter an address",
+            PlaceholderText = quiet ? prompt : tabsOnly ? "Search tabs and browser tools" : "Search " + state.Engine + " or enter an address",
             Background = Clear,
             BorderThickness = new(0),
-            FontSize = 16,
-            Margin = new(8, 1, 6, 0),
+            FontSize = quiet ? 15.5 : 16,
+            Margin = quiet ? new(0) : new(8, 1, 6, 0),
             MaxLength = 32768,
             IsSpellCheckEnabled = false,
             IsTextPredictionEnabled = false,
             VerticalAlignment = V.Center
         }, 1);
-        Name(box, tabsOnly ? "Search tabs and browser tools" : "Address or search", false);
-        row.Add(Tool("\uE711", "Dismiss  Esc", () => Dismiss(), 31, 13), 2);
-        var list = Stack(2);
-        list.Margin = new(7, 6, 7, 7);
-        frame.Add(row);
-        frame.Add(new Border { Height = 1, Background = Line }, 0, 1);
-        var scroll = frame.Add(Scroller(list), 0, 2);
-        scroll.MaxHeight = Math.Clamp(root.ActualHeight * .54, 90, 445);
-        const double rowHeight = 40;
+        Name(box, tabsOnly ? "Search tabs and browser tools" : "Search or enter an address", false);
+        if (quiet)
+        {
+            box.MinWidth = 0;
+            box.Height = 40;
+            // The WinUI text presenter anchors to the top even when the
+            // TextBox itself is vertically centred. Account for its line box.
+            box.Padding = new(0, 9, 0, 0);
+            box.VerticalContentAlignment = V.Center;
+            box.Foreground = Ink;
+            box.PlaceholderForeground = Faint;
+            foreach (var key in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused",
+                "TextControlBorderBrush", "TextControlBorderBrushFocused", "TextControlBorderBrushPointerOver" })
+                box.Resources[key] = Clear;
+            row.Tapped += (_, _) => box.Focus(FocusState.Programmatic);
+        }
+        else row.Add(Tool("\uE711", "Dismiss  Esc", () => Dismiss(), 31, 13), 2);
+        var list = Stack(quiet ? 0 : 2);
+        list.Margin = quiet ? new(6) : new(7, 6, 7, 7);
+        var scroll = Scroller(list);
+        var divider = new Border { Height = 1, Background = Line };
+        StackPanel? tiles = null;
+        if (blank == null)
+        {
+            frame.Add(row);
+            frame.Add(divider, 0, 1);
+            frame.Add(scroll, 0, 2);
+            scroll.MaxHeight = Math.Clamp(root.ActualHeight * .54, 90, 445);
+        }
+        else
+        {
+            blank.Input = box;
+            box.GotFocus += (_, _) => FocusPane(current);
+            frame.RowDefinitions[0].Height = Star();
+            frame.RowDefinitions[2].Height = Star();
+            frame.Margin = new(14, 0, 14, CentrePadding);
+            frame.MaxWidth = AddressWidth;
+            var page = GridOf();
+            page.Background = current.Private ? privateFill : startFill;
+            page.Add(frame);
+            frame.Add(Backdrop(14, 13), 0, 1);
+            row.Background = Ground;
+            row.CornerRadius = new(14);
+            row.BorderThickness = new(1);
+            row.BorderBrush = Line;
+            frame.Add(row, 0, 1);
+            scroll.Background = Ground;
+            scroll.CornerRadius = new(14);
+            scroll.BorderThickness = new(1);
+            scroll.BorderBrush = Line;
+            scroll.VerticalAlignment = V.Top;
+            scroll.Margin = new(0, 8, 0, 0);
+            scroll.MaxHeight = 326;
+            frame.Add(scroll, 0, 2);
+            if (!state.SimpleStart && !current.Private && (state.ShowRecent || state.Shortcuts.Count > 0))
+            {
+                tiles = frame.Add(Stack(), 0, 2);
+                StartLinks(tiles, frame, blank);
+            }
+            blank.Content(page);
+        }
+        double rowHeight = quiet ? 34 : 40;
         var unselected = Clear;
         var rows = new List<(Button Button, FontIcon Icon, TextBlock Label, TextBlock Hint,
             string Symbol, string Caption, string Detail)>();
@@ -326,7 +452,14 @@ internal sealed partial class BrowserWindow
         int selection = -1;
         void InvokeChoice(int index)
         {
-            if (sheet.Child != frame || Current != current || index < 0 || index >= choices.Count || box.Text.Trim() != typed) return;
+            if (index < 0 || index >= choices.Count || box.Text.Trim() != typed) return;
+            if (blank != null)
+            {
+                if (blank.Disposed || blank.Input != box || !current.IsBlank) return;
+                FocusPane(current);
+            }
+            else if (sheet.Child != frame) return;
+            if (Current != current) return;
             choices[index]();
         }
         void HighlightResult(int index)
@@ -353,16 +486,22 @@ internal sealed partial class BrowserWindow
             choices.Add(action);
             if (index == rows.Count)
             {
-                var item = GridOf([Px(26), Star(), Auto]);
-                var icon = item.Add(Icon(symbol, 15, Muted));
-                var txt = item.Add(Text(text, 13.5), 1);
-                txt.Margin = new(9, 0, 7, 0);
-                var tag = item.Add(Text(detail, 11.5, Muted), 2);
-                tag.MaxWidth = Math.Clamp(root.ActualWidth * .20, 60, 206);
+                var item = GridOf([Px(quiet ? 14 : 26), Star(), Auto]);
+                var icon = item.Add(Icon(symbol, quiet ? 12 : 15, Muted));
+                var txt = item.Add(Text(text, quiet ? 13 : 13.5), 1);
+                txt.Margin = quiet ? new(10, 0, 10, 0) : new(9, 0, 7, 0);
+                var tag = item.Add(Text(detail, quiet ? 12 : 11.5, Muted), 2);
+                tag.MaxWidth = Math.Clamp((blank?.Frame.ActualWidth ?? root.ActualWidth) * .20, 60, 206);
                 int slot = index;
                 var b = Clickable(item, text + " " + detail, () => InvokeChoice(slot), rowHeight, false);
                 b.HorizontalContentAlignment = H.Stretch;
                 b.Margin = new(0);
+                if (quiet)
+                {
+                    b.CornerRadius = new(9);
+                    b.Padding = new(12, 0, 12, 0);
+                    b.Resources["ButtonBackgroundPointerOver"] = Tile;
+                }
                 rows.Add((b, icon, txt, tag, symbol, text, detail));
             }
             else
@@ -393,15 +532,54 @@ internal sealed partial class BrowserWindow
             Choice(symbol, link.Title, Navigation.Authority(link.Url), () => Go(link.Url));
         void RefreshResults()
         {
+            if (blank != null)
+            {
+                if (blank.Disposed || blank.Input != box) return;
+                blank.Draft = box.Text;
+            }
             choices.Clear();
             if (empty?.Parent == list) list.Children.Remove(empty);
             typed = box.Text.Trim();
-            bool fresh = typed == initial;
+            bool fresh = blank == null && typed == initial;
             string q = fresh && !tabsOnly ? "" : typed;
             bool Match(string s) => s.Contains(q, StringComparison.OrdinalIgnoreCase);
             var dest = !tabsOnly && typed.Length > 0 ? Navigation.Resolve(typed, state.Engine) : null;
+            bool search = dest?.StartsWith(Navigation.Engines[state.Engine], StringComparison.Ordinal) == true;
+            // AddressCommands.swift. The exact command runs on Enter. A partial
+            // match stays below the ordinary search, never claiming a query.
+            if (quiet && search && !fresh)
+            {
+                void Command(string name, string key, string symbol, Action run) =>
+                    Choice(symbol, name, key, () =>
+                    {
+                        if (blank != null) box.Text = "";
+                        Dismiss(false);
+                        run();
+                    });
+                switch (typed.ToLowerInvariant())
+                {
+                    case "settings" or "preferences": Command("Settings", "Ctrl+,", "\uE713", () => ShowPanel("Settings")); break;
+                    case "new tab" or "open blank tab": Command("New tab", "Ctrl+T", "\uE710", () => NewTab()); break;
+                    case "private tab" or "new private tab": Command("New private tab", "Ctrl+Shift+N", "\uE72E", () => NewTab("", true)); break;
+                    case "new space": Command("New Space", "", "\uE8F1", () => SpaceEditor(null)); break;
+                    case "bookmarks" when !current.Private: Command("Bookmarks", "Ctrl+Shift+B", "\uE734", () => ShowPanel("Bookmarks")); break;
+                    case "history" when !current.Private: Command("History", "Ctrl+H", "\uE81C", () => ShowPanel("History")); break;
+                    case "downloads": Command("Downloads", "Ctrl+J", "\uE896", ShowDownloads); break;
+                    case "general settings": Command("General settings", "Settings", "\uE713", () => ShowSettings()); break;
+                    case "tabs settings": Command("Tabs settings", "Settings", "\uE8A9", () => ShowSettings(PreferencesPage.Tabs)); break;
+                    case "browsing settings": Command("Browsing settings", "Settings", "\uE774", () => ShowSettings(PreferencesPage.Browsing)); break;
+                    case "privacy settings": Command("Privacy settings", "Settings", "\uE72E", () => ShowSettings(PreferencesPage.Privacy)); break;
+                    case "extensions settings": Command("Extensions settings", "Settings", "\uEA86", () => ShowSettings(PreferencesPage.Extensions)); break;
+                    case "about settings": Command("About Sift", "Settings", "\uE946", () => ShowSettings(PreferencesPage.About)); break;
+                    case "open nomusic": Command("NoMusic", "Ctrl+Alt+F", "\uE767", ShowNoMusic); break;
+                    case "open haramblur": Command("HaramBlur", "Ctrl+Alt+B", "\uE890", ShowHaramBlur); break;
+                    case "open ublock origin": Command("uBlock Origin", "Extensions", "\uEA18", ShowExtensions); break;
+                    case "toggle sidebar" or "sidebar": Command("Toggle sidebar", "Ctrl+S", "\uE700", ToggleLayout); break;
+                }
+            }
+            bool exactCommand = choices.Count != 0;
             if (dest != null)
-                Choice("\uE72A", typed, dest.StartsWith(Navigation.Engines[state.Engine], StringComparison.Ordinal) ? state.Engine : "Go", () => Go(typed));
+                Choice(quiet && search ? "\uE721" : "\uE72A", typed, search ? state.Engine : "Go", () => Go(typed));
             if (tabsOnly || !fresh && q.Length > 0)
             {
                 foreach (var s in state.Spaces)
@@ -417,7 +595,7 @@ internal sealed partial class BrowserWindow
                     }
                 }
             }
-            if (!tabsOnly && !current.Private)
+            if (!tabsOnly && !current.Private && (blank == null || q.Length != 0))
             {
                 seen.Clear();
                 void AddLinks(List<Link> links, string symbol)
@@ -432,12 +610,20 @@ internal sealed partial class BrowserWindow
                 AddLinks(state.Bookmarks, "\uE734");
                 AddLinks(state.History, "\uE81C");
             }
-            if (tabsOnly && typed.Length > 0)
+            if ((tabsOnly && typed.Length > 0) || (quiet && search && !exactCommand && q.Length >= 3))
             {
+                int offered = 0;
                 void ToolMatch(string name, string hint, string glyph, Action action)
                 {
-                    if (Match(name) || Match(hint))
-                        Choice(glyph, name, hint, () => { Dismiss(false); action(); });
+                    if (!tabsOnly && offered >= 4) return;
+                    if (!Match(name) && !(tabsOnly && Match(hint))) return;
+                    offered++;
+                    Choice(glyph, name, hint, () =>
+                    {
+                        if (blank != null) box.Text = "";
+                        Dismiss(false);
+                        action();
+                    });
                 }
                 ToolMatch("Dark mode", "Appearance", "\uE708", () => ChooseAppearance("Dark"));
                 ToolMatch("Light mode", "Appearance", "\uE706", () => ChooseAppearance("Light"));
@@ -466,6 +652,8 @@ internal sealed partial class BrowserWindow
                 ToolMatch("History", "Ctrl+H", "\uE81C", () => ShowPanel("History"));
                 ToolMatch("Keyboard shortcuts", "Help", "\uE765", () => ShowPanel("Shortcuts"));
                 ToolMatch("Profiles", "Ctrl+Shift+M", "\uE77B", ShowProfiles);
+                ToolMatch("iCloud Passwords", "Ctrl+Shift+P", "\uE72E", OpenPasswords);
+                ToolMatch("New Space", "Spaces", "\uE8F1", () => SpaceEditor(null));
                 ToolMatch("New private tab", "Ctrl+Shift+N", "\uE72E", () => NewTab("", true));
                 ToolMatch("Customize start page", "Shortcuts", "\uE771", ShowStartOptions);
                 ToolMatch("Open files", "Ctrl+O", "\uE838", ChooseFiles);
@@ -481,12 +669,15 @@ internal sealed partial class BrowserWindow
             shown = choices.Count;
             if (tabsOnly && shown == 0) list.Children.Add(empty ??= Prose("No matching tabs or tools", 13));
             scroll.Visible(tabsOnly || shown > 0);
+            divider.Visible(tabsOnly || shown > 0);
+            tiles?.Visible(typed.Length == 0);
             if (scroll.VerticalOffset != 0) scroll.ChangeView(null, 0, null, true);
             HighlightResult(shown > 0 && (tabsOnly || dest != null) ? 0 : -1);
         }
         box.TextChanged += (_, _) => RefreshResults();
         box.PreviewKeyDown += (_, e) =>
         {
+            if (blank != null && (blank.Disposed || blank.Input != box)) return;
             if (e.Key is Key.Down or Key.Up)
             {
                 if (choices.Count != 0)
@@ -499,6 +690,7 @@ internal sealed partial class BrowserWindow
             else if (e.Key == Key.Enter)
             {
                 e.Handled = true;
+                if (box.Text.Trim() != typed) RefreshResults();
                 if (selection >= 0 && box.Text.Trim() == typed)
                     InvokeChoice(selection);
                 else if (!tabsOnly)
@@ -506,12 +698,14 @@ internal sealed partial class BrowserWindow
             }
             else if (e.Key == Key.Escape)
             {
-                Dismiss();
+                if (blank == null) Dismiss();
+                else if (box.Text.Length > 0) box.Text = "";
+                else return;
                 e.Handled = true;
             }
         };
         RefreshResults();
-        Pop(tabsOnly ? "Tabs" : "Address", frame, box);
+        if (blank == null) Pop(tabsOnly ? "Tabs" : "Address", frame, box);
     }
     void SpaceEditor(Space? editing)
     {

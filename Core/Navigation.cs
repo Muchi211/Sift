@@ -83,9 +83,29 @@ public static class Shield
         try
         {
             string data = Path.Combine(AppContext.BaseDirectory, "Filters", "multi-onlydomains.txt");
-            if (File.Exists(data))
+            // The repository retains the original list. Release builds store
+            // the same bytes with Brotli compression. Cap the decoded size
+            // before allocating and verify the original SHA-256 in both cases.
+            const int expected = 3_900_401;
+            var packed = data + ".br";
+            if (File.Exists(packed) || File.Exists(data))
             {
-                var bytes = File.ReadAllBytes(data);
+                byte[] bytes = new byte[expected];
+                if (File.Exists(packed))
+                {
+                    using var file = File.OpenRead(packed);
+                    if (file.Length is < 1 or > expected) return entries;
+                    var source = new byte[(int)file.Length];
+                    file.ReadExactly(source);
+                    if (!System.IO.Compression.BrotliDecoder.TryDecompress(source, bytes, out int wrote) ||
+                        wrote != expected) return entries;
+                }
+                else
+                {
+                    using var file = File.OpenRead(data);
+                    if (file.Length != expected) return entries;
+                    file.ReadExactly(bytes);
+                }
                 if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) ==
                     "B208BCF7739705CBEA9FFE0C90907588025B79FD84D62CA34CFB6011D924D930")
                 {

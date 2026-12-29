@@ -1,0 +1,5 @@
+# These resources are consumed byte for byte. Preserve the stored contents
+# when Git for Windows has core.autocrlf enabled.
+Filters/multi-onlydomains.txt -text
+AddOns/HaramBlur/** -text
+Core/*.js -text

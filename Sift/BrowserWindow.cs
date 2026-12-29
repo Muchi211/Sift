@@ -42,6 +42,24 @@ internal sealed partial class BrowserWindow : Window
     FrameworkElement? tabFocus;
     Guid scrolledTo;
     bool Folded => state.Folded || compact;
+    bool Quiet => state.Quiet;
+    bool HiddenColumn => Quiet && !state.TopTabs && state.SidebarHidden;
+    readonly Border seam = new() { Width = 1, HorizontalAlignment = H.Right, IsHitTestVisible = false };
+
+    void SetQuiet(bool value)
+    {
+        if (state.Quiet == value || quitting) return;
+        state.Quiet = value;
+        state.SidebarHidden = false;
+        CloseMenu();
+        mainMenuView = null;
+        tabStyle = null;
+        Paint();
+        RefreshBlanks();
+        LayoutPages();
+        if (overlay != null) PlaceOverlay();
+        Save();
+    }
 
     public BrowserWindow(Guid id, bool runFirstCheck)
     {
@@ -77,7 +95,11 @@ internal sealed partial class BrowserWindow : Window
             ExtendsContentIntoTitleBar = true;
         root.Add(layout);
         layout.Add(head, 0, 0, 2);
-        head.Height = state.CompactControls ? 40 : 46;
+        layout.Add(seam, 0, 0);
+        seam.Background = Line;
+        side.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) =>
+            seam.Visible(Quiet && side.Visibility == Visibility.Visible));
+        head.Height = Quiet ? (state.CompactControls ? 34 : 42) : (state.CompactControls ? 40 : 46);
         head.Padding = new(7, 0, customBar ? 146 : 8, 0);
         head.BorderThickness = new(0);
         layoutToggle = head.Add(Tool("\uE700", "Toggle sidebar  Ctrl+S", ToggleLayout), 0);
@@ -111,7 +133,7 @@ internal sealed partial class BrowserWindow : Window
         side.Add(bottomTools, 0, 2);
         var grip = side.Add(new Thumb { Width = 4, Background = Clear, HorizontalAlignment = H.Stretch, VerticalAlignment = V.Stretch, MinHeight = 0, MinWidth = 0, Opacity = 0.01 }, 1);
         Grid.SetRowSpan(grip, 3);
-        grip.DragDelta += (_, e) => { if (!Folded) { state.SideWidth = Math.Clamp(state.SideWidth + e.HorizontalChange, 170, 360); side.Width = state.SideWidth; } };
+        grip.DragDelta += (_, e) => { if (!Folded) { state.SideWidth = Math.Clamp(state.SideWidth + e.HorizontalChange, 160, 440); side.Width = state.SideWidth; } };
         grip.DragCompleted += (_, _) => { RenderTabs(); Dirty(); };
         layout.Add(strip, 0, 1, 2);
         strip.BorderThickness = new(0, 0, 0, 1);
@@ -226,7 +248,19 @@ internal sealed partial class BrowserWindow : Window
         head.BorderBrush = Line;
         side.Background = SideFill;
         side.BorderBrush = Line;
-        side.BorderThickness = new(0);
+        side.BorderThickness = Quiet ? new(0, 0, 1, 0) : new(0);
+        seam.Visible(Quiet && side.Visibility == Visibility.Visible);
+        menuSurface.CornerRadius = new(Quiet ? 10 : 14);
+        location.CornerRadius = new(Quiet ? 7 : 10);
+        location.BorderThickness = new(Quiet ? 0 : 1);
+        location.Height = Quiet ? 28 : 31;
+        location.HorizontalContentAlignment = Quiet ? H.Center : H.Stretch;
+        foreach (var item in head.Children.OfType<Button>())
+        {
+            item.Width = Quiet ? 29 : 32;
+            item.Height = Quiet ? 28 : 31;
+            if (item.Content is FontIcon symbol) symbol.FontSize = Quiet ? 13 : 15;
+        }
         strip.Background = SideFill;
         strip.BorderBrush = Line;
         stage.Background = SideFill;
@@ -260,12 +294,17 @@ internal sealed partial class BrowserWindow : Window
     };
     void ResizeBar()
     {
-        head.Padding = new(7, 0, customBar ? Math.Max(144, AppWindow.TitleBar.RightInset / Math.Max(1, root.XamlRoot?.RasterizationScale ?? 1) + 5) : 8, 0);
+        head.Height = Quiet ? (state.CompactControls ? 34 : 42) : (state.CompactControls ? 40 : 46);
+        head.Padding = new(Quiet ? 9 : 7, 0, customBar ? Math.Max(144, AppWindow.TitleBar.RightInset / Math.Max(1, root.XamlRoot?.RasterizationScale ?? 1) + 5) : 8, 0);
         var available = root.ActualWidth - head.Padding.Left - head.Padding.Right;
-        location.Width = Math.Clamp(available - 32 * (root.ActualWidth >= 720 ? 12 : root.ActualWidth >= 635 ? 10 : root.ActualWidth >= 555 ? 9 : root.ActualWidth >= 520 ? 6 : 5) - 82, 52, 514);
+        // Reserve the Windows caption buttons and a draggable gap. When
+        // browsing, show the real origin without a second boxed text field.
+        location.Width = Quiet
+            ? Math.Clamp(available - (root.ActualWidth >= 635 ? 8 : root.ActualWidth >= 520 ? 6 : root.ActualWidth >= 425 ? 4 : 3) * 29 - 40, 66, 440)
+            : Math.Clamp(available - 32 * (root.ActualWidth >= 720 ? 12 : root.ActualWidth >= 635 ? 10 : root.ActualWidth >= 555 ? 9 : root.ActualWidth >= 520 ? 6 : 5) - 82, 52, 514);
         addonButton.Visible(root.ActualWidth >= 555);
-        appearanceToggle.Visible(root.ActualWidth >= 480);
-        homeButton.Visible(root.ActualWidth >= 720 && (!Current.IsBlank || state.HomePage.Length != 0));
+        appearanceToggle.Visible(!Quiet && root.ActualWidth >= 480);
+        homeButton.Visible(!Quiet && root.ActualWidth >= 720 && (!Current.IsBlank || state.HomePage.Length != 0));
         QueueToolbarInput();
     }
     void RenderBar()
@@ -286,18 +325,20 @@ internal sealed partial class BrowserWindow : Window
                 return;
             if (icon.Glyph != glyph)
                 icon.Glyph = glyph;
-            icon.FontSize = 14;
+            icon.FontSize = Quiet ? 13 : 14;
             icon.Foreground = color ?? Muted;
         }
-        Set(layoutToggle, state.TopTabs ? "\uE8A9" : Folded ? "\uE700" : "\uE8A0");
-        Set(more, "\uE712", Ink);
-        Set(addonButton, "\uEA86", Ink);
+        Name(layoutToggle, Quiet && !state.TopTabs ?
+            (HiddenColumn ? "Show sidebar  Ctrl+S" : "Hide sidebar  Ctrl+S") : "Toggle sidebar  Ctrl+S");
+        Set(layoutToggle, state.TopTabs ? "\uE8A9" : Folded || HiddenColumn ? "\uE700" : "\uE8A0");
+        Set(more, "\uE712", Quiet ? Muted : Ink);
+        Set(addonButton, "\uEA86", Quiet ? Muted : Ink);
         RefreshDownloadButton();
         bool goBack = textView ? p!.Back.Count > 0 : core?.CanGoBack == true;
         bool goForward = textView ? p!.Forward.Count > 0 : core?.CanGoForward == true;
         back.Visible(has && !t.Local && root.ActualWidth >= 365);
         forward.Visible(has && !t.Local && root.ActualWidth >= 520);
-        homeButton.Visible(root.ActualWidth >= 720 && (has || state.HomePage.Length != 0));
+        homeButton.Visible(!Quiet && root.ActualWidth >= 720 && (has || state.HomePage.Length != 0));
         back.IsEnabled = goBack;
         forward.IsEnabled = goForward;
         back.Opacity = goBack ? 1 : .4;
@@ -305,7 +346,7 @@ internal sealed partial class BrowserWindow : Window
         refresh.Visible(has && root.ActualWidth >= 425);
         location.Visible(has && root.ActualWidth >= 355);
         shield.Visible(has && !textView && !t.Local && root.ActualWidth >= 600);
-        bookmarkButton.Visible(has && !t.Local && root.ActualWidth >= 565);
+        bookmarkButton.Visible(!Quiet && has && !t.Local && root.ActualWidth >= 565);
         exitFull.Visible(full);
         progress.IsIndeterminate = loading;
         progress.Visible(loading);
@@ -319,7 +360,7 @@ internal sealed partial class BrowserWindow : Window
         var marked = !t.Local && state.Bookmarks.Any(x => x.Url == t.Url);
         Set(bookmarkButton, marked ? "\uE735" : "\uE734", marked ? Accent : Ink);
         Name(bookmarkButton, marked ? "Remove bookmark  Ctrl+D" : "Bookmark page  Ctrl+D");
-        location.Background = Ground;
+        location.Background = Quiet ? Clear : Ground;
         bool insecure = t.Url.StartsWith("http:", StringComparison.OrdinalIgnoreCase);
         if (addressTitle == null || addressIcon == null || privateLabel == null)
         {
@@ -335,8 +376,11 @@ internal sealed partial class BrowserWindow : Window
         string caption = t.Local ? "Local file  ·  " + t.Label : Navigation.Authority(t.Url);
         if (textView) caption = "Text view  ·  " + caption;
         if (insecure) caption = "HTTP  ·  " + caption;
+        addressIcon.Visible(!Quiet || t.Local || insecure || t.Private || textView);
+        addressTitle.FontSize = Quiet ? 12.5 : 13;
+        addressTitle.Margin = Quiet ? new(5, 0, 5, 0) : new(8, 0, 4, 0);
         addressTitle.Text = caption;
-        addressTitle.Foreground = Ink;
+        addressTitle.Foreground = Quiet && !insecure ? Muted : Ink;
         privateLabel.Visible(t.Private && location.Width > 180);
         privateLabel.Foreground = Muted;
         Name(location, t.Local ? "Local file  ·  " + t.Label : t.Url);
@@ -497,8 +541,16 @@ internal sealed partial class BrowserWindow : Window
     }
     void ToggleLayout()
     {
-        if (state.TopTabs)
+        if (Quiet && !state.TopTabs)
         {
+            // Like Search's fold command, make the entire column available
+            // to the page. Restore its previous width, pins and scroll position.
+            state.SidebarHidden = !state.SidebarHidden;
+            scrolledTo = Guid.Empty;
+        }
+        else if (state.TopTabs)
+        {
+            state.SidebarHidden = false;
             state.TopTabs = false;
             state.Folded = false;
         }
@@ -546,9 +598,9 @@ internal sealed partial class BrowserWindow : Window
     void LayoutPages()
     {
         var visible = Here.Visible.ToArray();
-        stage.Margin = full ? new(0) : new(state.TopTabs ? 7 : 0, 0, 7, 7);
-        stage.BorderThickness = new(full ? 0 : 1);
-        stage.CornerRadius = new(full ? 0 : 12);
+        stage.Margin = full || Quiet ? new(0) : new(state.TopTabs ? 7 : 0, 0, 7, 7);
+        stage.BorderThickness = new(full || Quiet ? 0 : 1);
+        stage.CornerRadius = new(full || Quiet ? 0 : 12);
         bool single = visible.Length == 1;
         if (!single || stage.ColumnDefinitions.Count != 1)
         {

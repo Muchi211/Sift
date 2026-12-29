@@ -11,18 +11,24 @@
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
-    <PublishTrimmed>false</PublishTrimmed>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <StackTraceSupport>true</StackTraceSupport>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Sift.ico</ApplicationIcon>
     <AssemblyName>Sift</AssemblyName>
-    <Version>0.6.2</Version>
+    <Version>0.7.0</Version>
     <Description>Independent Windows adaptation of Search by Office Commun</Description>
     <Product>Sift Browser</Product>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The session/update DTOs use reflection. PDF text also runs as a separate process.
+         Preserve the complete WebView2 bridge for callbacks activated by native code. -->
+    <TrimmerRootAssembly Include="Sift;Sift.Core;Sift.PdfText;Microsoft.Web.WebView2.Core.Projection;WinRT.Runtime" />
     <Content Include="SiftMark.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Sift.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../Start-here.txt" Link="Start-here.txt" CopyToOutputDirectory="PreserveNewest" />
@@ -44,4 +50,7 @@
   <Target Name="CopyWinUIFilesToPublish" AfterTargets="Publish">
     <Copy SourceFiles="$(TargetDir)Sift.pri;$(TargetDir)App.xbf" DestinationFolder="$(PublishDir)" />
   </Target>
+  <!-- Use the matching x64 .NET SDK in-process when an isolated build cannot launch an MSBuild task host. -->
+  <UsingTask Condition="'$(MSBuildRuntimeType)' == 'Core' and '$(PROCESSOR_ARCHITECTURE)' == 'AMD64' and '$(ILLinkTasksAssembly)' != ''" TaskName="ComputeManagedAssemblies" AssemblyFile="$(ILLinkTasksAssembly)" Override="true" />
+  <UsingTask Condition="'$(MSBuildRuntimeType)' == 'Core' and '$(PROCESSOR_ARCHITECTURE)' == 'AMD64' and '$(ILLinkTasksAssembly)' != ''" TaskName="ILLink" AssemblyFile="$(ILLinkTasksAssembly)" Override="true" />
 </Project>

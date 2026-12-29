@@ -56,7 +56,35 @@ internal sealed partial class BrowserWindow
         await Layout();
         var before = Current;
         var initialTheme = state.Theme;
+        var quietField = pages[Current.Id].Input!;
+        check("Quiet address field receives clicks", InTree(VisualTreeHelper.FindElementsInHostCoordinates(
+            root.TransformToVisual(null).TransformPoint(Center(quietField)), root).FirstOrDefault(), quietField));
+        check("Quiet title bar reaches menu and extension buttons", Quiet && ClickableAtCenter(more) &&
+            ClickableAtCenter(addonButton) && AcceptsInput(more) && AcceptsInput(addonButton));
+        check("Quiet menu exposes all three color choices", await Click(more) && await Click(Item("Appearance")) &&
+            Item("Dark") != null && Item("Light") != null && Item("System") != null);
+        CloseMenu();
+        quietField.Text = "privacy settings";
+        await Layout();
+        var matching = Buttons(pages[Current.Id].Body).FirstOrDefault(b =>
+            AutomationProperties.GetName(b).StartsWith("Privacy settings", StringComparison.Ordinal));
+        check("Address commands can open a Settings category without navigating", await Click(matching) &&
+            overlay == "Settings" && Current == before && Current.IsBlank);
+        Dismiss();
+        quietField.Text = "open nomusic";
+        await Layout();
+        var music = Buttons(pages[Current.Id].Body).FirstOrDefault(b =>
+            AutomationProperties.GetName(b).StartsWith("NoMusic", StringComparison.Ordinal));
+        check("Address command opens NoMusic without sending a search", await Click(music) &&
+            overlay == "NoMusic" && Current == before && Current.IsBlank);
+        Dismiss();
+        quietField.Text = "preserve this draft";
+        SetQuiet(false);
+        await Layout();
+        check("Switching toolbar preserves an unfinished search", pages[Current.Id].Input?.Text == "preserve this draft");
         var input = pages[Current.Id].Input!;
+        input.Text = "";
+        await Layout();
         var searchIcon = Buttons(pages[Current.Id].Body).FirstOrDefault(b => AutomationProperties.GetName(b).Contains("Search and display options"));
         check("New tab search field receives pointer input", InTree(VisualTreeHelper.FindElementsInHostCoordinates(
             root.TransformToVisual(null).TransformPoint(Center(input)), root).FirstOrDefault(), input));
@@ -87,6 +115,7 @@ internal sealed partial class BrowserWindow
         input.Text = "";
         await Layout();
         check("Clearing search brings back the shortcut", ClickableAtCenter(StartControl("Search tabs and tools")));
+        bool customColor = state.CustomStartColor;
         string oldStart = state.StartColor;
         check("Customize start page opens from the pencil", await Click(StartControl("Customize start page")) &&
             overlay == "Start page" && await Click(ControlNamed("Sage background")) && state.StartColor == "Sage");
@@ -116,6 +145,7 @@ internal sealed partial class BrowserWindow
             await Click(Item("Essentials")) && await Click(ControlNamed("Remove Reference")) &&
             !state.SimpleStart && store.Load().Shortcuts.Count == 0);
         Dismiss();
+        state.CustomStartColor = customColor;
         state.StartColor = oldStart;
         UpdateStartColor();
         await Layout();
@@ -134,6 +164,8 @@ internal sealed partial class BrowserWindow
             await Click(ControlNamed("HaramBlur")) && overlay == "HaramBlur" && await Click(ControlNamed("Extensions")) && overlay == "Add-ons");
         Dismiss();
         await Layout();
+        SetQuiet(true);
+        await Layout();
         check("Menu opens inside the browser window", await Click(more) && MenuOpen && levels.Count == 1);
         await Capture("menu");
         check("Every visible main menu action has an unobstructed center",
@@ -146,9 +178,12 @@ internal sealed partial class BrowserWindow
         ChooseAppearance(initialTheme);
         await Layout();
         check("Open Settings from the menu", await Click(more) && await Click(Item("Settings")) && overlay == "Settings" && !MenuOpen);
-        check("Settings leaves toolbar, tab close and theme accessible", shade.Visibility == Visibility.Collapsed &&
-            ClickableAtCenter(more) && ClickableAtCenter(cells.First().Close) && ClickableAtCenter(appearanceToggle) &&
+        check("Settings leaves menu, tab close and extensions accessible", shade.Visibility == Visibility.Collapsed &&
+            ClickableAtCenter(more) && ClickableAtCenter(cells.First(c => c.Selected).Close) && ClickableAtCenter(addonButton) &&
             ClickableAtCenter(ControlNamed("Default browser")));
+        check("Toolbar setting toggles in place without closing Settings", await Click(ControlNamed("Show full toolbar")) &&
+            !Quiet && overlay == "Settings" && ClickableAtCenter(appearanceToggle) && await Click(ControlNamed("Show full toolbar")) &&
+            Quiet && overlay == "Settings" && appearanceToggle.Visibility == Visibility.Collapsed);
         check("Choose a category and open its layout menu", await Click(ControlNamed("Tabs settings")) &&
             await Click(ControlNamed("Tab position")) && MenuOpen && Item("Compact") != null);
         await Capture("menu-picker");

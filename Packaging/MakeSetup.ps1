@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference='Stop'
 $runtimeFolder=(Resolve-Path -LiteralPath $Runtime).Path
 $wixPath=(Resolve-Path -LiteralPath $Wix).Path
-foreach($file in @("Sift.exe","Sift.dll","Sift.Core.dll","SiftMark.png","Sift.ico","Microsoft.ui.xaml.dll","coreclr.dll","Notices\LICENSE-Search.txt","Sift.pri","App.xbf","Filters\multi-onlydomains.txt","Notices\NoMusic-ISC.txt","Notices\HaGeZi-GPL.txt")){
+foreach($file in @("Sift.exe","Sift.dll","Sift.Core.dll","SiftMark.png","Sift.ico","Microsoft.ui.xaml.dll","coreclr.dll","Notices\LICENSE-Search.txt","Sift.pri","App.xbf","Filters\multi-onlydomains.txt.br","Notices\NoMusic-ISC.txt","Notices\HaGeZi-GPL.txt")){
     if(-not (Test-Path -LiteralPath (Join-Path $runtimeFolder $file) -PathType Leaf)){throw "Missing file $file"}
 }
 if(Test-Path -LiteralPath (Join-Path $runtimeFolder 'Sift-Diagnostics')){throw "Use a clean publish output, without diagnostic files."}
@@ -105,9 +105,9 @@ function Add-SiftDirectory([string]$directory,[string]$id) {
     }
 }
 Write-MsiSource '<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">'
-Write-MsiSource '<Package Name="Sift Browser Preview" Manufacturer="Sift for Windows" Version="0.6.2" Language="1033" Scope="perUser" UpgradeCode="FEC017E2-967E-4516-ACF7-7720F39D94F2" InstallerVersion="500" Compressed="yes">'
+Write-MsiSource '<Package Name="Sift Browser Preview" Manufacturer="Sift for Windows" Version="0.7.0" Language="1033" Scope="perUser" UpgradeCode="FEC017E2-967E-4516-ACF7-7720F39D94F2" InstallerVersion="500" Compressed="yes">'
 Write-MsiSource '<MajorUpgrade DowngradeErrorMessage="A more recent version of Sift is already installed." />'
-Write-MsiSource '<MediaTemplate EmbedCab="yes" CompressionLevel="medium" />'
+Write-MsiSource '<MediaTemplate EmbedCab="yes" CompressionLevel="high" />'
 Write-MsiSource '<Launch Condition="Installed OR VersionNT64" Message="Sift requires 64-bit Windows 10 version 2004 or newer." />'
 Write-MsiSource ('<Icon Id="SiftIcon.ico" SourceFile="{0}" />' -f [Security.SecurityElement]::Escape((Join-Path $runtimeFolder 'Sift.ico')))
 Write-MsiSource '<Property Id="ARPPRODUCTICON" Value="SiftIcon.ico" />'

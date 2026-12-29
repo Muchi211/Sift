@@ -101,6 +101,18 @@ internal sealed partial class BrowserWindow
         Warning.Color = Rgb(Night ? 0xfbb873u : 0xb45309u);
         UpdateStartColor();
         MonogramFill.Color = Rgb(Night ? 0x39393cu : 0xe8e8eau);
+        if (!Quiet) return;
+        // Port of Palette.NS (Search, Design.swift). Keep the foreground
+        // of small command labels a little darker for Windows text sizes.
+        Ground.Color = SideFill.Color = Rgb(Night ? 0x1c1c1cu : 0xffffffu);
+        Ink.Color = Rgb(Night ? 0xedededu : 0x171717u);
+        Muted.Color = Rgb(Night ? 0xaeaeaeu : 0x686868u);
+        Faint.Color = Rgb(Night ? 0x989898u : 0x777777u);
+        Line.Color = ShellEdge.Color = Rgb(Night ? 0x333333u : 0xe8e8e8u);
+        ActiveTab.Color = SelectedFill.Color = Rgb(Night ? 0x2d2d2du : 0xefefefu);
+        FocusLine.Color = Rgb(Night ? 0x595959u : 0xbababaU);
+        Tile.Color = Wash.Color = Rgb(Night ? 0x262626u : 0xf6f6f6u);
+        MonogramFill.Color = Rgb(Night ? 0x363636u : 0xf0f0f0u);
     }
     TextBlock Text(string value, double size = 13, Brush? ink = null, bool semibold = false) => new()
     {
@@ -151,6 +163,10 @@ internal sealed partial class BrowserWindow
             Foreground = Ink
         };
         b.Resources["ButtonBackgroundDisabled"] = Clear;
+        b.Resources["ButtonBackgroundPointerOver"] = Wash;
+        b.Resources["ButtonBackgroundPressed"] = SelectedFill;
+        b.Resources["ButtonBorderBrushPointerOver"] = Clear;
+        b.Resources["ButtonBorderBrushPressed"] = Clear;
         Name(b, label, tip);
         b.Click += (_, _) => click();
         return b;

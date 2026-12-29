@@ -107,13 +107,18 @@ internal sealed partial class BrowserWindow
         foreach (var button in appearanceChoices.Children.OfType<Button>())
         {
             bool selected = button.Tag is string value && state.Theme == value;
-            button.Background = selected ? Brush(0x315fbe) : Clear;
-            button.BorderBrush = Clear;
-            button.Resources["ButtonBackgroundPointerOver"] = selected ? Brush(0x2957b0) : Tile;
-            button.Resources["ButtonBackgroundPressed"] = selected ? Brush(0x224992) : Wash;
+            // During a theme change the old palette can still be visible to
+            // WinUI. Resolve the selected fill from the requested theme so
+            // the text and its background change together.
+            var dark = state.Theme == "Dark" || (state.Theme == "System" && Night);
+            var fill = selected ? Brush(dark ? 0x414144u : 0xffffffu) : Clear;
+            button.Background = fill;
+            button.BorderBrush = selected ? FocusLine : Clear;
+            button.Resources["ButtonBackgroundPointerOver"] = selected ? fill : Tile;
+            button.Resources["ButtonBackgroundPressed"] = selected ? fill : Wash;
             if (button.Content is StackPanel content)
             {
-                var color = selected ? Brush(0xffffff) : Ink;
+                var color = selected ? Brush(dark ? 0xffffffu : 0x171717u) : Muted;
                 ((FontIcon)content.Children[0]).Foreground = color;
                 ((TextBlock)content.Children[1]).Foreground = color;
             }

@@ -194,7 +194,7 @@ internal sealed partial class BrowserWindow
         var point = anchor.TransformToVisual(root).TransformPoint(default);
         var top = full ? 8 : head.ActualHeight + 4;
         double maxHeight = Math.Max(40, height - top - 10);
-        var w = Math.Min(326, Math.Max(130, width - 16));
+        var w = Math.Min(Quiet ? 290 : 326, Math.Max(130, width - 16));
         menuSurface.Width = w;
         menuSurface.MaxHeight = maxHeight;
         var x = Math.Clamp(point.X + (point.X > width / 2 ? anchor.ActualWidth - w : 0), 8, Math.Max(8, width - w - 8));
@@ -231,7 +231,7 @@ internal sealed partial class BrowserWindow
             ShowMenuContent(cached.Scroll, title, restore);
             return;
         }
-        var content = Stack(1);
+        var content = Stack(Quiet ? 0 : 1);
         content.Padding = new(7);
         var scroll = Scroller(content);
         if (!main)
@@ -262,7 +262,7 @@ internal sealed partial class BrowserWindow
             b.Resources["ButtonBorderBrushPointerOver"] = Clear;
             return b;
         }
-        if (main)
+        if (main && !Quiet)
         {
             var quick = GridOf([Star(), Star(), Star()]);
             quick.ColumnSpacing = 5;
@@ -283,7 +283,7 @@ internal sealed partial class BrowserWindow
             }
             content.Children.Add(quick);
         }
-        foreach (var entry in model.Items.Skip(main ? 3 : 0))
+        foreach (var entry in model.Items.Skip(main && !Quiet ? 3 : 0))
         {
             if (entry.Text == "")
             {
@@ -291,13 +291,13 @@ internal sealed partial class BrowserWindow
                 continue;
             }
             var parts = entry.Text.Split("    ", 2);
-            var body = GridOf([Px(24), Star(), Auto]);
-            if (entry.Glyph != null) body.Add(Icon(entry.Glyph, 15, Muted));
-            var label = body.Add(Text(parts[0], 13.5, entry.Enabled ? Ink : Muted), 1);
+            var body = GridOf([Px(Quiet ? 18 : 24), Star(), Auto]);
+            if (entry.Glyph != null) body.Add(Icon(entry.Glyph, Quiet ? 13 : 15, Muted));
+            var label = body.Add(Text(parts[0], Quiet ? 13 : 13.5, entry.Enabled ? Ink : Muted), 1);
             label.Margin = new(9, 0, 6, 0);
             if (entry.Child != null) body.Add(Icon("\uE76C", 11, Muted), 2);
             else if (parts.Length == 2) body.Add(Text(parts[1], 11.5, Muted), 2);
-            var button = Make(entry, body, entry.Text, 35);
+            var button = Make(entry, body, entry.Text, Quiet ? 29 : 35);
             button.HorizontalContentAlignment = H.Stretch;
             button.Padding = new(7, 0, 11, 0);
             label.IsTextTrimmedChanged += (_, _) => ToolTipService.SetToolTip(button,
