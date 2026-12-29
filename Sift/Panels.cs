@@ -276,6 +276,14 @@ internal sealed partial class BrowserWindow
         Switch("Show full toolbar", !Quiet, v => SetQuiet(!v));
         Link("\uE771", "Customize start page", EffectiveStartColor, ShowStartOptions);
         Group(PreferencesPage.General, "Browser");
+        Switch("Quick Start", App.Current.QuickStartEnabled, value =>
+        {
+            if (!App.Current.ChangeQuickStart(value))
+            {
+                ShowPanel("Settings");
+                Notify("Could not save Quick Start. Check storage permissions.");
+            }
+        }, "For all profiles. Close all windows to end browsing and keep Sift ready in the Windows tray for 10 minutes. Right-click the tray icon to exit sooner.");
         Link("\uE774", "Default browser", DefaultBrowserStatus(), OpenDefaultApps);
         Pick("Search engine", Navigation.Engines.Keys.ToArray(), state.Engine, v => { state.Engine = v; RefreshBlanks(); });
         Link("\uE80F", "Home page", state.HomePage.Length == 0 ? "New tab" : Navigation.Clean(Navigation.Authority(state.HomePage), 18), HomeEditor);

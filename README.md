@@ -5,7 +5,7 @@
 # Sift for Windows
 
 A quiet place to search, read and switch between spaces.  
-Windows 10 and 11 · x64 · Preview 0.9.0 · No Sift account required
+Windows 10 and 11 · x64 · Preview 0.9.1 · No Sift account required
 
 **[Download for Windows](https://github.com/Muchi211/Sift/releases/latest)** &nbsp; · &nbsp; [Quick start](Start-here.txt) &nbsp; · &nbsp; [What’s new](#whats-new)
 
@@ -17,11 +17,15 @@ Windows 10 and 11 · x64 · Preview 0.9.0 · No Sift account required
 
 **First install** · Review the [Microsoft component terms](Notices/WinAppSDK-License.txt) before downloading. Choose **Setup** for an installed copy or **Portable** to run from a folder. The portable 7z and ZIP have identical contents. Choose 7z for the smallest download if your extractor supports it. The Windows binaries are unsigned. Sift checks a separately signed manifest for updates.
 
-**Size on Windows** · The portable 7z download is about 21.5 MB and the setup ZIP is about 27.5 MB. Each version contains about 89 MB of application files, including .NET and WinUI. Sift uses the shared Evergreen WebView2 runtime. Personal profiles, cache and optional extension downloads use additional space.
+**Size on Windows** · The portable 7z download is about 21.5 MB and the setup ZIP is about 27.3 MB. Each version contains about 88.6 MB of application files, including .NET and WinUI. Sift uses the shared Evergreen WebView2 runtime. Personal profiles, cache and optional extension downloads use additional space.
 
 For a smaller footprint on NTFS, close Sift, right-click the extracted portable folder and choose **Properties → Advanced → Compress contents to save disk space**. Apply to the folder, subfolders and files. Windows can compress these files in place. Actual space varies by drive. Clear the same checkbox to undo it.
 
 ## What’s new
+
+- **Quicker access to the address field.** The first blank tab skips page-specific navigation state. When you start typing immediately, delayed focus no longer selects the new text. New installations can read the first few kilobytes of several local Windows libraries in parallel while the app starts. Sift exits on last close by default.
+- **Optional Quick Start.** Enable **Settings → General → Quick Start** to keep a process in the notification area for up to ten minutes. Closing the last window disposes its web views and private tabs. Click the tray icon to open Sift, or right-click it for **Exit Sift**. When the tray is unavailable, Sift exits. This setting applies across profiles and does not start Sift at Windows login.
+- **Prepare while typing.** Inspired by [Search’s blank tab](https://github.com/driceroland/Search/blob/92ae8dfb771c00b4b7eb3764d0001888b1a53f38/Sources/Search/Browser.swift#L4733-L4754) and [window reopening](https://github.com/driceroland/Search/blob/92ae8dfb771c00b4b7eb3764d0001888b1a53f38/Sources/Search/Links.swift#L334-L349), Sift prepares WebView2 and local blocking rules on the first web input. It sends no query during preparation. Blank tabs, text-only mode and calculations can skip it.
 
 - **Offline calculations.** Type `= 240 × 15%` in the address field, then select **36** to copy the result. Expressions starting with `=` stay on your device.
 - **Share a page.** Right-click the address and choose **QR code for this page**. Scan it or save a PNG. **Copy clean link** appears when Sift recognizes removable tracking tags. Ordinary copies keep the original address. Treat private links like passwords.
@@ -72,7 +76,7 @@ The setup ZIP contains the per-user Windows installer. Close Sift, extract the f
 
 **Website sign-ins.** Regular tabs are the default. They use the same local website profile after a tab closes. Persistent cookies can survive browser restarts until the site expires or revokes them. Sift never copies temporary cookies into permanent storage. Press Ctrl+Shift+N for a private tab. Sift history and tab restore start off.
 
-This is a preview. The 0.8.0 [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52510991182) ran using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
+This is a preview. The 0.9.0 [Windows engine check](https://github.com/Muchi211/Sift/actions/runs/52524845625) ran using disposable profiles, synthetic pages and a sample Manifest V3 extension. It covered article extraction, media requests, extension options and popups, private isolation and reopening a regular tab with session data. Live HTTPS and search were tested in text view. Real-world sign-ins, YouTube ad coverage and individual third-party extensions can behave differently.
 
 </details>
 

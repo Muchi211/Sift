@@ -172,7 +172,7 @@ internal sealed partial class BrowserWindow
             next.Clear();
             suggestions.Visible(matches.Count > 0);
         }
-        input.TextChanged += (_, _) => RefreshSuggestions();
+        input.TextChanged += (_, _) => { RefreshSuggestions(); PrepareForTyping(input.Text); };
         if (p.Draft.Length != 0) RefreshSuggestions();
         input.PreviewKeyDown += (_, e) =>
         {
@@ -749,7 +749,7 @@ internal sealed partial class BrowserWindow
             if (scroll.VerticalOffset != 0) scroll.ChangeView(null, 0, null, true);
             HighlightResult(shown > 0 && (tabsOnly || calculate || dest != null) ? 0 : -1);
         }
-        box.TextChanged += (_, _) => RefreshResults();
+        box.TextChanged += (_, _) => { RefreshResults(); if (blank != null) PrepareForTyping(box.Text); };
         box.PreviewKeyDown += (_, e) =>
         {
             if (blank != null && (blank.Disposed || blank.Input != box)) return;

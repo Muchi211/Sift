@@ -47,7 +47,7 @@ try {
         $archive = Join-Path $out 'Sift-Portable-x64.7z'
         Push-Location -LiteralPath $runtime
         try {
-            & $SevenZip a -t7z -mx=9 -m0=LZMA2:d=128m:fb=273 -ms=on -mqs=on -mmt=2 -mtc=off -mta=off $archive '.\*'
+            & $SevenZip a -t7z -mx=9 -myx=9 -m0=LZMA2:d=128m:fb=273:lc=4 -ms=on -mqs=on -mmt=2 -mtc=off -mta=off $archive '.\*'
             if ($LASTEXITCODE) { throw 'Portable archive compression failed.' }
             & $SevenZip t $archive
             if ($LASTEXITCODE) { throw 'Portable archive integrity check failed.' }

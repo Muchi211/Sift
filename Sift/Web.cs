@@ -122,6 +122,27 @@ internal sealed partial class BrowserWindow
         catch { if (environment == task) environment = null; throw; }
     }
     static readonly Lazy<Task<int>> ruleWarmup = new(() => Task.Run(() => Shield.Size));
+    // Search starts preparing its engine when the user begins typing.
+    // Create no WebView or controller here. No address leaves the field.
+    bool preparingEngine;
+    internal static bool WebInput(string text) =>
+        text.AsSpan().TrimStart() is { Length: > 0 } value && value[0] != '=';
+    void PrepareForTyping(string text)
+    {
+        if (preparingEngine || environment != null || quitting || state.TextFirst || !WebInput(text)) return;
+        preparingEngine = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
+        {
+            try
+            {
+                if (quitting || environment != null || state.TextFirst || !Current.IsBlank ||
+                    pages.GetValueOrDefault(Current.Id)?.Input is not { } box || !WebInput(box.Text)) return;
+                if (state.ShieldOn) _ = ruleWarmup.Value;
+                await Engine();
+            }
+            catch { } // A real navigation will retry and report any failure.
+            finally { preparingEngine = false; }
+        });
+    }
     async Task InitializeWeb(PageState p)
     {
         // Start the index and WebView2 together. A blank tab needs neither.

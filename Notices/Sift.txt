@@ -1,4 +1,4 @@
-Sift for Windows 0.9.0
+Sift for Windows 0.9.1
 Public preview • December 2026
 
 Sift is an independent Windows adaptation of Search by Office Commun. The name and icon in this preview are separate from the original app. Office Commun, Microsoft and the uBlock Origin contributors have not endorsed this preview.
@@ -11,7 +11,9 @@ Ctrl+N opens a regular tab. Its site data can include cookies, history, local st
 
 Sift keeps named profiles, settings, website shortcuts, bookmarks and pins under %LOCALAPPDATA%\SiftBrowser. Anyone using this Windows account can access its profiles. Saved files stay on this PC. Archiving or uninstalling preserves profile data. Settings includes separate controls for clearing Sift activity and regular WebView2 data.
 
-Recently closed regular sites remain in memory until the window closes or you clear Sift activity, even if saved history is off. When supported, .NET saves a small startup.jit file in the local SiftBrowser folder to prepare startup methods on a later launch. Sift does not pass page addresses, search terms or credentials to this cache.
+Recently closed regular sites remain in memory until the window closes or you clear Sift activity, even if saved history is off. When supported, .NET saves a small startup.jit file in the local SiftBrowser folder to prepare startup methods on a later launch. On first start or after an update, Sift may also read part of each of several local runtime libraries in parallel. Sift does not pass page addresses, search terms or credentials to this cache.
+
+Quick Start is off by default. If enabled, the last browsing window closes its tabs and leaves a local process in the notification area for up to ten minutes. The process does not open websites while waiting. The quick-start.enabled file records this device-local choice for all profiles. Right-click the icon to exit at any time. There is no startup task. Typing web input can initialize the local WebView2 environment before submission. Sift sends no address or search to a provider during initialization.
 
 Internet access
 
@@ -53,6 +55,7 @@ https://github.com/manuelbl/QrCodeGenerator/tree/6d9546ee4c8fd514e9aa4a5a65ea713
 Search, copyright (c) 2026 Office Commun. This port adapts parts of the browser design, tab and Space behavior, web address handling, reading view and Shield rules. The original MIT license is included unchanged in LICENSE-Search.txt.
 https://github.com/driceroland/Search/tree/4ce88dd6c14af888270923c138a76e8d7b742287
 The 0.7.0 interface also adapts Design.swift, Side.swift, Omnibox.swift, AddressCommands.swift and Settings.swift from the MIT-licensed Search source linked below. Sift uses WinUI, Windows caption controls and WebView2 in place of the macOS frameworks. The Windows layout keeps a site identity in the title bar and separate hit targets for tabs and close buttons.
+The 0.9.1 release adapts the window reopening and first-input behavior in Links.swift, Windows.swift, Store.swift and Browser.swift from Search under its MIT license.
 The 0.8.0 release adapts animation timing and interaction details from Design.swift, Omnibox.swift, AddressLine.swift, App.swift and Fetching.swift in the same revision. Windows animations use the WinUI compositor.
 https://github.com/driceroland/Search/tree/92ae8dfb771c00b4b7eb3764d0001888b1a53f38/Sources/Search
 

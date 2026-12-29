@@ -27,18 +27,28 @@ internal sealed partial class BrowserWindow
             action();
         });
     }
+    bool acceleratorsReady;
+    void AttachAccelerators()
+    {
+        if (quitting || acceleratorsReady) return;
+        foreach (var (key, modifiers) in shortcuts.Keys)
+        {
+            var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
+            accelerator.Invoked += (_, e) => e.Handled = QueueShortcut(key, modifiers);
+            root.KeyboardAccelerators.Add(accelerator);
+        }
+        acceleratorsReady = true;
+    }
+
     void Shortcuts()
     {
         const VirtualKeyModifiers ctrl = VirtualKeyModifiers.Control, alt = VirtualKeyModifiers.Menu, shift = VirtualKeyModifiers.Shift;
         void Bind(Key key, VirtualKeyModifiers modifiers, Action action, string label = "", string? display = null)
         {
             shortcuts.Add((key, modifiers), action);
-            var a = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
-            a.Invoked += (_, e) => e.Handled = QueueShortcut(key, modifiers);
-            root.KeyboardAccelerators.Add(a);
+            if (label.Length == 0) return;
             var text = ((modifiers & ctrl) != 0 ? "Ctrl+" : "") + ((modifiers & alt) != 0 ? "Alt+" : "") + ((modifiers & shift) != 0 ? "Shift+" : "") + (display ?? key.ToString());
-            if (label != "")
-                keys.Add((label, text));
+            keys.Add((label, text));
         }
         Bind(Key.F, alt, MainMenu, "Browser menu");
         Bind(Key.F10, 0, MainMenu);
@@ -123,9 +133,13 @@ internal sealed partial class BrowserWindow
         // up to the window. Reserve tab commands on the XAML preview path.
         root.PreviewKeyDown += (_, e) =>
         {
-            if (e.Handled || e.Key is not (Key.W or Key.T or Key.F4 or Key.Tab or Key.PageUp or Key.PageDown)) return;
+            if (e.Handled) return;
+            // The map is already usable while native accelerators are being
+            // deferred until the first input field is laid out.
+            bool tabCommand = e.Key is Key.W or Key.T or Key.F4 or Key.Tab or Key.PageUp or Key.PageDown;
+            if (acceleratorsReady && !tabCommand) return;
             var mods = KeyboardModifiers();
-            if ((mods & ctrl) == 0) return;
+            if (acceleratorsReady && (mods & ctrl) == 0) return;
             if (e.Key is Key.W or Key.F4 && mods == ctrl && e.KeyStatus.WasKeyDown)
             {
                 e.Handled = true; // A held close key should never empty the window.

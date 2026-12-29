@@ -1,5 +1,5 @@
 Sift for Windows
-Public preview 0.9.0  |  x64  |  29 December 2026
+Public preview 0.9.1  |  x64  |  29 December 2026
 
 Start
 
@@ -11,7 +11,13 @@ For the portable build, extract the entire ZIP or 7z archive to a folder and ope
 
 The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or use your Windows account to sign you into websites.
 
-What changed in 0.9.0
+What changed in 0.9.1
+
+You can type as soon as the address field appears. Sift skips web page checks on a blank tab and avoids selecting over text you have already entered. The first start after installing can take longer as Windows loads the app files. Sift closes completely by default.
+
+For a faster return, choose Settings > General > Quick Start. Sift closes all pages and private tabs, then stays in the Windows notification area for up to ten minutes. Use the icon or open Sift normally to return. Right-click the icon and select Exit Sift to stop sooner. This optional setting applies to all profiles and never adds Sift to Windows startup.
+
+Typing in a new tab prepares the web engine without sending your search. Starting a calculation with = keeps it offline.
 
 Start a calculation in the address field with =. Try = 240 × 15% and select 36 to copy it. Calculations work offline.
 

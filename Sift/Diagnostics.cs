@@ -42,6 +42,8 @@ internal sealed partial class BrowserWindow
             Verify("Blank launch needs no page progress UI, hidden strip, web engine or filter warm-up",
                 progress == null && horizontalViewport == null && environment == null && !ruleWarmup.IsValueCreated);
             Verify("WinUI window attached", root.IsLoaded && root.ActualHeight > 0 && root.ActualWidth > 0);
+            Verify("Native shortcuts attach once after the first layout",
+                acceleratorsReady && shortcuts.Count > 40 && root.KeyboardAccelerators.Count == shortcuts.Count);
             var pendingSave = saveTimer.IsEnabled;
             RequestRedraw();
             RequestRedraw();
@@ -431,7 +433,7 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 9, 0));
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 9, 1));
             {
                 var originalTab = Current;
                 NoteRelease(InstalledVersion);

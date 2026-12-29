@@ -5,6 +5,9 @@ namespace Sift;
 internal static class LaunchCache
 {
     static bool recording;
+    internal static bool ReadRequested { get; private set; }
+    internal static bool CacheFailed { get; private set; }
+
     [System.Runtime.CompilerServices.ModuleInitializer]
     internal static void Prepare()
     {
@@ -22,12 +25,54 @@ internal static class LaunchCache
                 return;
             }
             Directory.CreateDirectory(folder);
+            var cache = Path.Combine(folder, "startup.jit");
             System.Runtime.ProfileOptimization.SetProfileRoot(folder);
             System.Runtime.ProfileOptimization.StartProfile("startup.jit");
             recording = true;
+            if (Environment.ProcessorCount >= 4 && !AppContext.BaseDirectory.StartsWith(@"\\", StringComparison.Ordinal) &&
+                (!File.Exists(cache) || File.GetLastWriteTimeUtc(cache) < File.GetLastWriteTimeUtc(Path.Combine(AppContext.BaseDirectory, "Sift.dll"))))
+            {
+                ReadRequested = true;
+                ReadAhead();
+            }
         }
-        catch { } // Startup must also work with a missing or read-only cache.
+        catch { CacheFailed = true; } // An optimization must never block launch.
     }
+    // On a first launch or upgrade, read at most one 4 KiB page per runtime
+    // library while WinUI starts. Only the normal loader executes these files.
+    static void ReadAhead()
+    {
+        string[] files = [
+            "Microsoft.WinUI.dll", "WinRT.Runtime.dll", "Microsoft.ui.xaml.dll",
+            "Microsoft.UI.Windowing.Core.dll", "Microsoft.Internal.FrameworkUdk.dll",
+            "Microsoft.Windows.SDK.NET.dll", "CoreMessagingXP.dll", "System.Collections.Concurrent.dll",
+            "Microsoft.InteractiveExperiences.Projection.dll", "System.Private.Uri.dll",
+            "System.Security.Cryptography.dll", "Microsoft.UI.Xaml.Controls.dll",
+            "Microsoft.Windows.ApplicationModel.Resources.dll", "MRM.dll", "System.Linq.Expressions.dll",
+            "System.Text.Json.dll", "Sift.Core.dll", "System.Linq.dll", "System.Numerics.Vectors.dll",
+            "Microsoft.UI.Input.dll", "Microsoft.UI.Windowing.dll", "Microsoft.UI.Composition.OSSupport.dll",
+            "dwmcorei.dll", "marshal.dll", "dcompi.dll", "wuceffectsi.dll", "Microsoft.InputStateManager.dll",
+            "Microsoft.DirectManipulation.dll", "Microsoft.UI.dll", "Microsoft.UI.Xaml.Internal.dll",
+            "WinUIEdit.dll", "System.Text.Encodings.Web.dll", "System.IO.Pipelines.dll"
+        ];
+        int next = -1;
+        void Read()
+        {
+            Span<byte> first = stackalloc byte[4096];
+            for (int i; (i = Interlocked.Increment(ref next)) < files.Length;)
+            {
+                try
+                {
+                    using var file = File.OpenHandle(Path.Combine(AppContext.BaseDirectory, files[i]),
+                        FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    RandomAccess.Read(file, first, 0);
+                }
+                catch { } // Missing files and I/O errors go through the normal loader.
+            }
+        }
+        for (int i = 0; i < 4; i++) _ = Task.Run(Read);
+    }
+
     internal static void Finish()
     {
         if (!recording) return;
@@ -99,7 +144,14 @@ public partial class App : Application
                 ListenForWindows();
             }
             else
+            {
                 TraceCheck("START native WinUI checks");
+                if (Environment.GetEnvironmentVariable("SIFT_TEST_QUICK_START") == "1")
+                {
+                    QuickTest = Guid.NewGuid();
+                    ListenForWindows();
+                }
+            }
             Profiles = new ProfileBook(Testing ? Path.Combine(Root, "Run-" + Guid.NewGuid().ToString("N")) : Root);
             if (Testing || TermsAccepted())
                 StartBrowsing();
@@ -136,9 +188,9 @@ public partial class App : Application
     void ListenForWindows()
     {
         var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-        handoff = new WindowsHandoff(WindowsHandoff.Name, request => queue.TryEnqueue(() =>
+        handoff = new WindowsHandoff(QuickTest is Guid key ? "Sift.Quick.Tests." + key.ToString("N") : WindowsHandoff.Name, request => queue.TryEnqueue(() =>
         {
-            if (handoff == null) return;
+            if (handoff == null || exiting) return;
             if (!opened)
             {
                 if (request.Target.Length > 0 && incoming.Count < 32) incoming.Enqueue(request);
@@ -219,7 +271,7 @@ public partial class App : Application
         browser.Closed += (_, _) =>
         {
             windows.Remove(id);
-            if (windows.Count == 0) { handoff?.Dispose(); handoff = null; }
+            if (windows.Count == 0) LastClosed();
         };
         if (Testing)
         {
@@ -228,11 +280,13 @@ public partial class App : Application
         }
         else
             browser.Activate();
+        if (idleHost != null) ReleaseIdleHost();
         return browser;
     }
     internal bool HasDownloads => windows.Values.Any(browser => browser.HasDownloads);
     internal void CloseForUpdate()
     {
+        exiting = true;
         foreach (var browser in windows.Values.ToArray())
             browser.Close();
     }

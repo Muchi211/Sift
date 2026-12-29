@@ -218,6 +218,9 @@ internal sealed partial class BrowserWindow : Window
             foreach (var p in pages.Values)
                 p.Dispose();
             pages.Clear();
+            onStage.Clear();
+            closed.Clear();
+            environment = null;
         };
         saveTimer.Tick += (_, _) => { saveTimer.Stop(); Save(); };
         toastTimer.Tick += (_, _) => { toastTimer.Stop(); toast.Visible(false); };
@@ -234,9 +237,20 @@ internal sealed partial class BrowserWindow : Window
         Paint();
         LayoutPages();
         idle.Start();
+        if (Current.IsBlank && pages.GetValueOrDefault(Current.Id)?.Input is { } first)
+        {
+            // Don't select or replace text the user has already started entering.
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!quitting && overlay == null && !MenuOpen && Current.IsBlank &&
+                    pages.GetValueOrDefault(Current.Id)?.Input == first &&
+                    first.FocusState == FocusState.Unfocused && first.Text.Length == 0)
+                    first.Focus(FocusState.Programmatic);
+            });
+        }
         LaunchCache.Finish();
-        if (Current.IsBlank)
-            DispatcherQueue.TryEnqueue(() => { if (Current.IsBlank && overlay == null) ShowAddress(); });
+        if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, AttachAccelerators))
+            AttachAccelerators();
         if (state.ChangedToRegular)
         {
             Notify("Regular tabs now keep site sign-ins. Ctrl+Shift+N opens a private tab.");
@@ -253,13 +267,15 @@ internal sealed partial class BrowserWindow : Window
                 root.UpdateLayout();
                 var input = pages.GetValueOrDefault(Current.Id)?.Input;
                 bool shown = input is { IsLoaded: true, ActualWidth: > 0, IsEnabled: true };
+                App.TraceCheck($"STARTUP read-ahead {LaunchCache.ReadRequested} cache error {LaunchCache.CacheFailed}");
                 App.TraceCheck($"TIMING ready {shown} {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:F0} ms");
                 Environment.ExitCode = shown ? 0 : 1;
                 Close();
                 return;
             }
             await Task.Delay(500);
-            await SelfTest();
+            if (App.Current.QuickTest != null) await TestQuickStart();
+            else await SelfTest();
         }
     }
     void Paint()
@@ -331,35 +347,31 @@ internal sealed partial class BrowserWindow : Window
         homeButton.Visible(!Quiet && root.ActualWidth >= 720 && (!Current.IsBlank || state.HomePage.Length != 0));
         QueueToolbarInput();
     }
+    void SetToolbarIcon(Button b, string glyph, Brush? color = null)
+    {
+        if (b.Content is not FontIcon icon)
+            return;
+        if (icon.Glyph != glyph)
+            icon.Glyph = glyph;
+        icon.FontSize = Quiet ? 13 : 14;
+        icon.Foreground = color ?? Muted;
+    }
     void RenderBar()
     {
         if (!ready || quitting)
             return;
         var t = Current;
         var p = pages.GetValueOrDefault(t.Id);
-        var core = p?.Core;
         UpdateProfileButton();
         bool has = !t.IsBlank, loading = p?.Loading == true;
         bool textView = p?.TextMode == true;
-        string host = p?.SiteHost ?? "";
-        bool protect = p != null && Protects(p, host) && !textView;
-        void Set(Button b, string glyph, Brush? color = null)
-        {
-            if (b.Content is not FontIcon icon)
-                return;
-            if (icon.Glyph != glyph)
-                icon.Glyph = glyph;
-            icon.FontSize = Quiet ? 13 : 14;
-            icon.Foreground = color ?? Muted;
-        }
         Name(layoutToggle, Quiet && !state.TopTabs ?
             (HiddenColumn ? "Show sidebar  Ctrl+S" : "Hide sidebar  Ctrl+S") : "Toggle sidebar  Ctrl+S");
-        Set(layoutToggle, state.TopTabs ? "\uE8A9" : Folded || HiddenColumn ? "\uE700" : "\uE8A0");
-        Set(more, "\uE712", Quiet ? Muted : Ink);
-        Set(addonButton, "\uEA86", Quiet ? Muted : Ink);
+        SetToolbarIcon(layoutToggle, state.TopTabs ? "\uE8A9" : Folded || HiddenColumn ? "\uE700" : "\uE8A0");
+        SetToolbarIcon(more, "\uE712", Quiet ? Muted : Ink);
+        SetToolbarIcon(addonButton, "\uEA86", Quiet ? Muted : Ink);
         RefreshDownloadButton();
-        bool goBack = textView ? p!.Back.Count > 0 : core?.CanGoBack == true;
-        bool goForward = textView ? p!.Forward.Count > 0 : core?.CanGoForward == true;
+        var (goBack, goForward) = has && p != null ? PageTravel(p) : (false, false);
         back.Visible(has && !t.Local && root.ActualWidth >= 365);
         forward.Visible(has && !t.Local && root.ActualWidth >= 520);
         homeButton.Visible(!Quiet && root.ActualWidth >= 720 && (has || state.HomePage.Length != 0));
@@ -381,15 +393,26 @@ internal sealed partial class BrowserWindow : Window
             progress.IsIndeterminate = loading;
             progress.Visible(loading);
         }
-        Set(back, "\uE72B", Ink);
-        Set(forward, "\uE72A", Ink);
-        Set(homeButton, "\uE80F", Ink);
-        if (!has) return;
-        Set(refresh, loading && !t.Local ? "\uE711" : "\uE72C", Ink);
+        SetToolbarIcon(back, "\uE72B", Ink);
+        SetToolbarIcon(forward, "\uE72A", Ink);
+        SetToolbarIcon(homeButton, "\uE80F", Ink);
+        if (has) RenderPageDetails(t, p, loading, textView);
+    }
+    // A blank window needs no WebView2 navigation state or site controls.
+    static (bool Back, bool Forward) PageTravel(PageState p)
+    {
+        if (p.TextMode) return (p.Back.Count > 0, p.Forward.Count > 0);
+        var core = p.Core;
+        return (core?.CanGoBack == true, core?.CanGoForward == true);
+    }
+    void RenderPageDetails(BrowserTab t, PageState? p, bool loading, bool textView)
+    {
+        bool protect = !textView && p != null && Protects(p, p.SiteHost ?? "");
+        SetToolbarIcon(refresh, loading && !t.Local ? "\uE711" : "\uE72C", Ink);
         Name(refresh, loading && !t.Local ? "Stop loading  Esc" : "Reload  Ctrl+R");
-        Set(shield, "\uEA18", protect ? Good : Muted);
+        SetToolbarIcon(shield, "\uEA18", protect ? Good : Muted);
         var marked = !t.Local && state.Bookmarks.Any(x => x.Url == t.Url);
-        Set(bookmarkButton, marked ? "\uE735" : "\uE734", marked ? Accent : Ink);
+        SetToolbarIcon(bookmarkButton, marked ? "\uE735" : "\uE734", marked ? Accent : Ink);
         Name(bookmarkButton, marked ? "Remove bookmark  Ctrl+D" : "Bookmark page  Ctrl+D");
         location.Background = Quiet ? Ground : Tile;
         bool insecure = t.Url.StartsWith("http:", StringComparison.OrdinalIgnoreCase);
@@ -725,7 +748,7 @@ internal sealed partial class BrowserWindow : Window
             onStage.Add(page);
             if (Grid.GetColumn(page.Frame) != 2 * i) Grid.SetColumn(page.Frame, 2 * i);
             page.Frame.Visible(true);
-            Wake(page);
+            if (page.Sleeping) Wake(page);
         }
         Highlight();
         if (pages.TryGetValue(Here.Active, out var active)) FocusPage(active);
