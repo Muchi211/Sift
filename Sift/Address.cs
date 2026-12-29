@@ -100,7 +100,7 @@ internal sealed partial class BrowserWindow
             shortcuts.Children.Add(item);
         }
         QuickLink("\uE838", "Open file", "Ctrl+O", () => { FocusPane(p.Tab); ChooseFiles(); });
-        QuickLink("\uE734", "Bookmarks", "Ctrl+Shift+B", () => { FocusPane(p.Tab); ShowPanel("Bookmarks"); });
+        if (!p.Tab.Private) QuickLink("\uE734", "Bookmarks", "Ctrl+Shift+B", () => { FocusPane(p.Tab); ShowPanel("Bookmarks"); });
         QuickLink("\uE896", "Downloads", "Ctrl+J", () => { FocusPane(p.Tab); ShowDownloads(); });
         var defaults = Stack(7);
         defaults.Children.Add(shortcuts);
@@ -208,6 +208,7 @@ internal sealed partial class BrowserWindow
         ((FontIcon)customize.Content).Foreground = Muted;
         Canvas.SetZIndex(customize, 1);
         wrap.SizeChanged += (_, e) => customize.Visible(e.NewSize.Width >= 290 && e.NewSize.Height >= 310);
+        PlaceRibbons(wrap, p);
         wrap.Add(center, 0, 1);
         var results = wrap.Add(Scroller(below), 0, 2);
         results.Margin = new(20, 0, 20, 48);
@@ -334,7 +335,7 @@ internal sealed partial class BrowserWindow
 
     // Adapted from Office Commun's Omnibox.swift and Design.swift (MIT).
     // The field stays on its own baseline as offers appear underneath.
-    const double AddressWidth = 560, AddressHeight = 50, CentrePadding = 60;
+    const double AddressWidth = 560, AddressHeight = 54, CentrePadding = 60;
     void AddressField(BrowserTab current, bool tabsOnly, PageState? blank = null)
     {
         bool quiet = Quiet;
@@ -345,7 +346,7 @@ internal sealed partial class BrowserWindow
         if (quiet)
         {
             row.Height = AddressHeight;
-            row.Padding = new(11, 0, 11, 0);
+            row.Padding = new(12, 0, 12, 0);
             row.Background = Clear;
             if (blank != null)
             {
@@ -433,10 +434,11 @@ internal sealed partial class BrowserWindow
             frame.MaxWidth = AddressWidth;
             var page = GridOf();
             page.Background = current.Private ? privateFill : startFill;
+            PlaceRibbons(page, blank);
             page.Add(frame);
-            frame.Add(Backdrop(14, 13), 0, 1);
+            frame.Add(Backdrop(16, 17), 0, 1);
             row.Background = Ground;
-            row.CornerRadius = new(14);
+            row.CornerRadius = new(16);
             row.BorderThickness = new(1);
             row.BorderBrush = Line;
             frame.Add(row, 0, 1);
@@ -456,12 +458,13 @@ internal sealed partial class BrowserWindow
                 var tools = StartTools(blank, frame);
                 tiles.Children.Add(tools);
                 StartLinks(tiles, frame, blank);
-                tabsKey = row.Add(Clickable(Text("Ctrl  K", 11, Muted, true), "Search tabs and tools  Ctrl+K",
+                tabsKey = row.Add(Clickable(SwitchKeys(), "Search tabs and tools  Ctrl+K",
                     () => { FocusPane(current); ShowAddress(true); }, 25), 2);
-                tabsKey.Padding = new(8, 0, 8, 0);
-                tabsKey.Background = Tile;
+                PressFeedback(tabsKey);
+                tabsKey.Padding = new(6, 0, 6, 0);
+                tabsKey.Background = Clear;
                 tabsKey.BorderBrush = Line;
-                tabsKey.BorderThickness = new(1);
+                tabsKey.BorderThickness = new(0);
                 tabsKey.CornerRadius = new(7);
                 frame.SizeChanged += (_, e) =>
                 {
@@ -474,7 +477,8 @@ internal sealed partial class BrowserWindow
             }
             enter = row.Add(Tool("\uE72A", "Open  Enter", Submit, 31, 14), 2);
             enter.CornerRadius = new(10);
-            enter.Background = Brush(0x315fbe);
+            PressFeedback(enter);
+            enter.Background = Brush(0x285ad3);
             enter.Resources["ButtonBackgroundPointerOver"] = Brush(0x2957b0);
             enter.Resources["ButtonBackgroundPressed"] = Brush(0x224992);
             ((FontIcon)enter.Content).Foreground = Brush(0xffffff);
@@ -520,10 +524,21 @@ internal sealed partial class BrowserWindow
         void HighlightResult(int index)
         {
             if (selection == index) return;
-            if (selection >= 0) rows[selection].Button.Background = unselected;
+            if (selection >= 0)
+            {
+                var old = rows[selection];
+                old.Button.Background = unselected;
+                old.Icon.Foreground = Muted;
+                old.Hint.Foreground = Muted;
+                AutomationProperties.SetItemStatus(old.Button, "");
+            }
             selection = index;
             if (index < 0) return;
-            rows[index].Button.Background = Wash;
+            var active = rows[index];
+            active.Button.Background = SuggestionFill;
+            active.Icon.Foreground = active.Hint.Foreground = Accent;
+            AutomationProperties.SetItemStatus(active.Button, "Selected");
+            if (shown > 0 && active.Icon.IsLoaded) SelectResult(active.Icon);
             // Scroll only if the selection has left the viewport. Holding an
             // arrow key should never queue a series of animated scrolls.
             double height = scroll.ViewportHeight;
@@ -573,9 +588,9 @@ internal sealed partial class BrowserWindow
             }
             if (index >= shown) list.Children.Add(rows[index].Button);
         }
-        void TabChoice(Space space, BrowserTab tab, string label)
+        void TabChoice(Space space, BrowserTab tab, string label, bool recent = false)
         {
-            Choice("\uE8A9", label, "Switch \u00b7 " + space.Name, () =>
+            Choice(recent ? "\uE72B" : "\uE8A9", label, (recent ? "Last used" : tab == current ? "Current" : "Switch") + " · " + space.Name, () =>
             {
                 int index = state.Spaces.IndexOf(space);
                 if (index < 0 || !space.Tabs.Contains(tab) || tab.Private != current.Private) return;
@@ -584,7 +599,8 @@ internal sealed partial class BrowserWindow
             });
         }
         void LinkChoice(Link link, string symbol) =>
-            Choice(symbol, link.Title, Navigation.Authority(link.Url), () => Go(link.Url));
+            Choice(symbol, link.Title, link.Title == Navigation.Authority(link.Url) ?
+                symbol == "\uE734" ? "Bookmark" : "History" : Navigation.Authority(link.Url), () => Go(link.Url));
         void RefreshResults()
         {
             if (blank != null)
@@ -643,12 +659,14 @@ internal sealed partial class BrowserWindow
                 Choice(quiet && search ? "\uE721" : "\uE72A", typed, search ? state.Engine : "Go", () => Go(typed));
             if (tabsOnly || !calculate && !fresh && q.Length > 0)
             {
+                var recent = tabsOnly && typed.Length == 0 ? LastUsedTab() : null;
+                if (recent != null) TabChoice(Here, recent, recent.Label, true);
                 foreach (var s in state.Spaces)
                 {
                     if (!tabsOnly && choices.Count > 3) break;
                     foreach (var t in s.Tabs)
                     {
-                        if (t.Private != current.Private || !tabsOnly && t == current) continue;
+                        if (t == recent || t.Private != current.Private || !tabsOnly && t == current) continue;
                         var label = t.Label;
                         if (!Match(label) && !Match(t.Url)) continue;
                         TabChoice(s, t, label);
@@ -671,6 +689,17 @@ internal sealed partial class BrowserWindow
                 AddLinks(state.Bookmarks, "\uE734");
                 AddLinks(state.History, "\uE81C");
             }
+            if (tabsOnly && typed.Length == 0)
+            {
+                void Quick(string glyph, string name, string keys, Action command) =>
+                    Choice(glyph, name, keys, () => { Dismiss(false); command(); });
+                if (!current.Private && closed.Count != 0)
+                    Quick("\uE7A7", "Reopen closed tab", "Ctrl+Shift+T", Undo);
+                Quick("\uE838", "Open files", "Ctrl+O", ChooseFiles);
+                Quick("\uE8A9", state.TopTabs ? "Show tabs on the left" : "Show tabs on top", "Ctrl+Shift+S", FlipTabPosition);
+                Quick(Night ? "\uE706" : "\uE708", Night ? "Light mode" : "Dark mode", "Ctrl+Shift+U", ToggleAppearance);
+                Quick("\uE713", "Settings", "Ctrl+,", () => ShowPanel("Settings"));
+            }
             if ((tabsOnly && typed.Length > 0) || (quiet && search && !exactCommand && q.Length >= 3))
             {
                 int offered = 0;
@@ -690,11 +719,21 @@ internal sealed partial class BrowserWindow
                 ToolMatch("Light mode", "Appearance", "\uE706", () => ChooseAppearance("Light"));
                 ToolMatch("System theme", "Appearance", "\uE7F4", () => ChooseAppearance("System"));
                 ToolMatch("Default browser", "Windows default apps", "\uE774", OpenDefaultApps);
+                ToolMatch(state.TopTabs ? "Show tabs on the left" : "Show tabs on top", "Ctrl+Shift+S", "\uE8A9", FlipTabPosition);
                 ToolMatch("Tab layout", "Compact sidebar", "\uE90C", () => ShowLayouts(more));
                 ToolMatch(state.CompactControls ? "Turn off compact controls" : "Use compact controls", "Toolbar and tabs",
                     "\uE8A9", () => SetCompactControls(!state.CompactControls));
                 ToolMatch("Toggle sidebar", "Ctrl+S", "\uE700", ToggleLayout);
                 ToolMatch("Spaces", "Switch space", "\uE8F1", () => SpaceMenu(more));
+                if (tabsOnly && state.Spaces.Count > 1)
+                {
+                    for (int i = 0; i < state.Spaces.Count; i++)
+                    {
+                        var space = state.Spaces[i];
+                        if (space != Here && current.Private == space.Current.Private)
+                            ToolMatch("Switch to " + space.Name, i < 9 ? $"Alt+{i + 1}" : "Space", "\uE8F1", () => SwitchSpace(space));
+                    }
+                }
                 ToolMatch("Split view", "Manage panes", "\uE8A9", SplitMenu);
                 if (Here.Panes.Count < 4)
                     ToolMatch("Add split pane", "Ctrl+Alt+N", "\uE8A9", () => AddPane());
@@ -732,7 +771,7 @@ internal sealed partial class BrowserWindow
                 ToolMatch("uBlock Origin", "Extensions", "\uEA18", ShowExtensions);
                 ToolMatch("HaramBlur", "Extensions", "\uE890", ShowHaramBlur);
                 ToolMatch("NoMusic", "Extensions", "\uE767", ShowNoMusic);
-                if (closed.Count != 0) ToolMatch("Reopen closed tab", "Ctrl+Shift+T", "\uE7A7", Undo);
+                if (!current.Private && closed.Count != 0) ToolMatch("Reopen closed tab", "Ctrl+Shift+T", "\uE7A7", Undo);
             }
             bool revealing = shown == 0 && choices.Count > 0;
             while (shown > choices.Count) list.Children.RemoveAt(--shown);
@@ -742,7 +781,13 @@ internal sealed partial class BrowserWindow
             divider.Visible(tabsOnly || shown > 0);
             tiles?.Visible(typed.Length == 0);
             tabsKey?.Visible(typed.Length == 0 && frame.ActualWidth >= 384);
-            enter?.Visible(typed.Length > 0);
+            bool hasInput = typed.Length > 0;
+            if (enter != null && enter.Visibility != (hasInput ? Visibility.Visible : Visibility.Collapsed))
+            {
+                enter.Visible(hasInput);
+                if (frame.IsLoaded && hasInput) Shift((FrameworkElement)enter.Content, -5, 0, Curve.Fold);
+                else if (frame.IsLoaded && tabsKey != null) OpacityIn(tabsKey, .55f);
+            }
             // Follow Search's Omnibox.swift. Animate the list arriving once,
             // keeping the selected row and the caret live on each keystroke.
             if (revealing && blank != null && frame.IsLoaded) RevealField(scroll);

@@ -79,7 +79,7 @@ internal sealed partial class BrowserWindow
     // Keep each window's brushes alive. Recolor open panels, input fields and
     // reader pages in place so switching themes preserves focus and scroll offsets.
     readonly SolidColorBrush Ground = new(), Ink = new(), Muted = new(), Faint = new(),
-        Line = new(), FocusLine = new(), Wash = new(), Tile = new(), Accent = new(),
+        Line = new(), FocusLine = new(), SuggestionFill = new(), Wash = new(), Tile = new(), Accent = new(),
         Good = new(), Warning = new(), MonogramFill = new(), SideFill = new(), ActiveTab = new(), SelectedFill = new(), ShellEdge = new();
     void UpdatePalette()
     {
@@ -99,21 +99,23 @@ internal sealed partial class BrowserWindow
         Accent.Color = Rgb(Night ? 0x91b6ffu : 0x305dbdu);
         Good.Color = Rgb(Night ? 0x56d49cu : 0x187853u);
         Warning.Color = Rgb(Night ? 0xfbb873u : 0xb45309u);
+        SuggestionFill.Color = Rgb(Night ? 0x233b5bu : 0xe7f1ffu);
         UpdateStartColor();
         MonogramFill.Color = Rgb(Night ? 0x39393cu : 0xe8e8eau);
         if (!Quiet) return;
         // Port of Palette.NS (Search, Design.swift). Keep the foreground
         // of small command labels a little darker for Windows text sizes.
-        Ground.Color = Rgb(Night ? 0x202126u : 0xffffffu);
-        SideFill.Color = Rgb(Night ? 0x191a1fu : 0xf5f6f9u);
-        Ink.Color = Rgb(Night ? 0xf2f2f5u : 0x202128u);
-        Muted.Color = Rgb(Night ? 0xb6b8c4u : 0x626577u);
-        Faint.Color = Rgb(Night ? 0x989898u : 0x777777u);
-        Line.Color = ShellEdge.Color = Rgb(Night ? 0x34363eu : 0xe4e6edu);
-        ActiveTab.Color = SelectedFill.Color = Rgb(Night ? 0x343640u : 0xffffffu);
-        FocusLine.Color = Rgb(Night ? 0x595959u : 0xbababaU);
-        Tile.Color = Wash.Color = Rgb(Night ? 0x2c2d34u : 0xebeef4u);
-        MonogramFill.Color = Rgb(Night ? 0x363636u : 0xf0f0f0u);
+        Ground.Color = Rgb(Night ? 0x1e222du : 0xffffffu);
+        SideFill.Color = Rgb(Night ? 0x161922u : 0xf4f6fau);
+        Ink.Color = Rgb(Night ? 0xf1f5feu : 0x182137u);
+        Muted.Color = Rgb(Night ? 0xb3bed2u : 0x515f78u);
+        Faint.Color = Rgb(Night ? 0x99a6beu : 0x636f85u);
+        Line.Color = ShellEdge.Color = Rgb(Night ? 0x333949u : 0xdfe5efu);
+        ActiveTab.Color = SelectedFill.Color = Rgb(Night ? 0x303849u : 0xffffffu);
+        FocusLine.Color = Rgb(Night ? 0x7b9febu : 0x7191cbu);
+        Tile.Color = Rgb(Night ? 0x262c3au : 0xeef2f8u);
+        Wash.Color = Rgb(Night ? 0x2c3445u : 0xe5ebf5u);
+        MonogramFill.Color = Rgb(Night ? 0x333a4bu : 0xe7eef9u);
     }
     TextBlock Text(string value, double size = 13, Brush? ink = null, bool semibold = false) => new()
     {

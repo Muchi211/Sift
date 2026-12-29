@@ -44,6 +44,7 @@ internal sealed partial class BrowserWindow
             brush.GradientStops.Add(new() { Color = Shade(bottom), Offset = 1 });
         }
         Apply(startFill, EffectiveStartColor);
+        UpdateRibbons();
         Apply(privateFill, EffectiveStartColor == "Plain" ? "Plain" : "Lilac");
     }
 
@@ -109,11 +110,11 @@ internal sealed partial class BrowserWindow
         var title = Stack(10, true);
         title.HorizontalAlignment = H.Center;
         title.VerticalAlignment = V.Bottom;
-        title.Margin = new(0, 0, 0, 22);
+        title.Margin = new(0, 0, 0, 25);
         title.IsHitTestVisible = false;
-        title.Children.Add(new Image { Source = NewTabMark, Width = 32, Height = 32 });
-        var word = Text("Sift", 28, Ink, true);
-        word.CharacterSpacing = -28;
+        title.Children.Add(new Image { Source = NewTabMark, Width = 39, Height = 39, VerticalAlignment = V.Center });
+        var word = Text("Sift", 34, Ink, true);
+        word.CharacterSpacing = -32;
         title.Children.Add(word);
         if (priv)
         {
@@ -128,14 +129,15 @@ internal sealed partial class BrowserWindow
 
     StackPanel StartTools(PageState page, Grid frame)
     {
-        var tools = Stack(6, true);
+        var tools = Stack(4, true);
         tools.Margin = new(0, 14, 0, 0);
         tools.HorizontalAlignment = H.Center;
         var labels = new List<TextBlock>(4);
         void ToolLink(string glyph, string label, string keys, Action open)
         {
             var group = Stack(7, true);
-            group.Children.Add(Icon(glyph, 14, Muted));
+            var symbol = Icon(glyph, 15, Muted);
+            group.Children.Add(symbol);
             var text = Text(label, 12.5, Muted);
             labels.Add(text);
             group.Children.Add(text);
@@ -148,6 +150,7 @@ internal sealed partial class BrowserWindow
             item.CornerRadius = new(9);
             item.Padding = new(10, 0, 10, 0);
             item.Resources["ButtonBackgroundPointerOver"] = Brush(0x708299, 26);
+            LiftOnHover(item, symbol);
             PressFeedback(item);
             tools.Children.Add(item);
         }
@@ -188,6 +191,8 @@ internal sealed partial class BrowserWindow
         body.Children.Add(Text("Background", 14, Ink, true));
         var choices = GridOf(StartColors.Select(_ => Star()).ToArray());
         choices.ColumnSpacing = 5;
+        var swatches = new List<Action>();
+        Button? scenery = null;
         foreach (string shade in StartColors)
         {
             var tile = Stack(5);
@@ -198,25 +203,55 @@ internal sealed partial class BrowserWindow
                 Background = shade == "Plain" ? Ground : Brush(StartShades(shade, Night).Base),
                 BorderThickness = new(selected ? 2 : 1), BorderBrush = selected ? Accent : Line
             };
-            if (selected) swatch.Child = Icon("\uE73E", 14, Accent);
+            var check = Icon("\uE73E", 14, Accent);
+            check.Visible(selected);
+            swatch.Child = check;
             tile.Children.Add(swatch);
             var label = Text(shade, 12, selected ? Accent : Muted, selected);
             label.HorizontalAlignment = H.Center;
             tile.Children.Add(label);
             var button = Clickable(tile, shade + " background", () =>
             {
+                bool hadArt = RibbonEnabled;
+                state.ShowRibbons ??= !state.CustomStartColor;
                 state.StartColor = shade;
                 state.CustomStartColor = true;
                 UpdateStartColor();
+                if (hadArt != RibbonEnabled) RefreshBlanks();
+                foreach (var update in swatches) update();
+                if (scenery != null) scenery.IsEnabled = shade != "Plain";
                 Dirty();
-                ShowStartOptions();
             }, 72);
             button.Padding = new(3);
             button.HorizontalContentAlignment = H.Stretch;
             AutomationProperties.SetItemStatus(button, selected ? "Selected" : "");
+            swatches.Add(() =>
+            {
+                bool on = EffectiveStartColor == shade;
+                swatch.BorderThickness = new(on ? 2 : 1);
+                swatch.BorderBrush = on ? Accent : Line;
+                label.Foreground = on ? Accent : Muted;
+                label.FontWeight = on ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+                check.Visible(on);
+                if (on) OpacityIn(check, .4f);
+                AutomationProperties.SetItemStatus(button, on ? "Selected" : "");
+            });
             choices.Add(button, choices.Children.Count);
         }
         body.Children.Add(choices);
+        if (!state.SimpleStart)
+        {
+            scenery = ChoiceButton("Backdrop", ["Ribbons", "Gradient"],
+                (state.ShowRibbons ?? !state.CustomStartColor) ? "Ribbons" : "Gradient", choice =>
+                {
+                    state.ShowRibbons = choice == "Ribbons";
+                    UpdateRibbons();
+                    RefreshBlanks();
+                    Dirty();
+                });
+            scenery.IsEnabled = EffectiveStartColor != "Plain";
+            body.Children.Add(scenery);
+        }
         if (Current.Private)
             body.Children.Add(Prose("Regular tabs use this background. Private tabs use Lilac or Plain and never show shortcuts.", 12));
         body.Children.Add(ChoiceButton("Layout", ["Essentials", "Search only"], state.SimpleStart ? "Search only" : "Essentials",
@@ -274,6 +309,7 @@ internal sealed partial class BrowserWindow
             button.Width = 88;
             button.Padding = new(2);
             PressFeedback(button);
+            LiftOnHover(button, badge);
             button.RightTapped += (_, e) =>
             {
                 e.Handled = true;

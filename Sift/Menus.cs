@@ -33,6 +33,8 @@ internal sealed partial class BrowserWindow
     sealed record MainMenuView(ScrollViewer Scroll, MenuFace[] Faces, Button[] Buttons);
     MainMenuView? mainMenuView;
     int menuVersion;
+    string menuPrefix = "";
+    long menuTypingTime;
     FrameworkElement? menuAnchor;
     bool MenuOpen => menuAnchor != null;
     bool ModalSheet => overlay is "Space" or "Profile editor" or "Edit link" or "Close warning" or "Review extension" or "Remove extension" or "Page QR";
@@ -85,6 +87,13 @@ internal sealed partial class BrowserWindow
         AddLayer(menuSurface);
         menuSurface.Background = Ground;
         menuSurface.BorderBrush = Line;
+        menuSurface.CharacterReceived += (_, e) =>
+        {
+            // Use the composed character so non-US layouts and named spaces
+            // work too. Leave Ctrl/Alt shortcuts, Enter and Space to WinUI.
+            if (e.Handled || !MenuOpen || (KeyboardModifiers() & ~VirtualKeyModifiers.Shift) != 0) return;
+            e.Handled = FocusMenuMatch(e.Character, Environment.TickCount64);
+        };
         menuSurface.PreviewKeyDown += (_, e) =>
         {
             if (e.Handled || !MenuOpen) return;
@@ -117,6 +126,7 @@ internal sealed partial class BrowserWindow
                     break;
                 default: return;
             }
+            menuPrefix = "";
             e.Handled = true;
         };
         // Do not put an input-catching layer above the toolbar. The same click
@@ -132,11 +142,39 @@ internal sealed partial class BrowserWindow
         Activated += (_, e) => { if (e.WindowActivationState == WindowActivationState.Deactivated) CloseMenu(); };
     }
 
+    // Only move focus. Even a unique match must wait for Enter or a click.
+    bool FocusMenuMatch(char letter, long now)
+    {
+        if (!MenuOpen || !char.IsLetterOrDigit(letter) || menuButtons.Count == 0) return false;
+        int current = menuButtons.FindIndex(b => b.FocusState != FocusState.Unfocused);
+        var first = letter.ToString();
+        bool extend = menuPrefix.Length > 0 && now - menuTypingTime < 800 &&
+            !menuPrefix.Equals(first, StringComparison.OrdinalIgnoreCase);
+        bool Match(string prefix, int start)
+        {
+            for (var i = 0; i < menuButtons.Count; i++)
+            {
+                var b = menuButtons[(start + i) % menuButtons.Count];
+                if (b.Tag is not SiftMenu.Entry { Enabled: true } entry ||
+                    !entry.Text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                if (b.FocusState != FocusState.Keyboard && !b.Focus(FocusState.Keyboard)) continue;
+                menuPrefix = prefix;
+                menuTypingTime = now;
+                return true;
+            }
+            return false;
+        }
+        if (extend && Match(menuPrefix + first, Math.Max(0, current))) return true;
+        menuPrefix = "";
+        return Match(first, current + 1);
+    }
+
     void CloseMenu(bool restore = false)
     {
         if (menuAnchor == null) return;
         var old = menuAnchor;
         menuAnchor = null;
+        menuPrefix = "";
         menuSurface.Visible(false);
         menuSurface.Child = null;
         // Keep only the main menu's visuals between opens. An action or
@@ -172,7 +210,7 @@ internal sealed partial class BrowserWindow
     }
     void ActivateMenuEntry(SiftMenu.Entry entry, Button button)
     {
-        if (!MenuOpen || !entry.Enabled || !menuButtons.Contains(button)) return;
+        if (!MenuOpen || !entry.Enabled || !ReferenceEquals(button.Tag, entry) || !menuButtons.Contains(button)) return;
         if (entry.Child is { } child)
         {
             levels.Push((child, entry.Text, button));
@@ -194,10 +232,11 @@ internal sealed partial class BrowserWindow
         var point = anchor.TransformToVisual(root).TransformPoint(default);
         var top = full ? 8 : head.ActualHeight + 4;
         double maxHeight = Math.Max(40, height - top - 10);
-        var w = Math.Min(Quiet ? 290 : 326, Math.Max(130, width - 16));
+        var w = Math.Min(Quiet ? 296 : 326, Math.Max(130, width - 16));
         menuSurface.Width = w;
         menuSurface.MaxHeight = maxHeight;
-        var x = Math.Clamp(point.X + (point.X > width / 2 ? anchor.ActualWidth - w : 0), 8, Math.Max(8, width - w - 8));
+        var alignRight = point.X + anchor.ActualWidth / 2 > width / 2;
+        var x = Math.Clamp(point.X + (alignRight ? anchor.ActualWidth - w : 0), 8, Math.Max(8, width - w - 8));
         // Toolbar menus always fit beneath the header. Let XAML measure them
         // once during layout rather than walking the entire tree in Click.
         if (point.Y + anchor.ActualHeight <= top)
@@ -205,18 +244,54 @@ internal sealed partial class BrowserWindow
             menuSurface.Margin = new(x, top, 0, 0);
             return;
         }
+        // Leave the triggering control exposed when there is enough room
+        // on either side for a header and several rows. Scroll the rest.
+        var below = point.Y + anchor.ActualHeight + 6;
+        var above = point.Y - 6;
+        var room = Math.Max(height - 10 - below, above - top);
+        if (room >= 168) menuSurface.MaxHeight = maxHeight = Math.Min(room, maxHeight);
         menuSurface.Margin = new(0);
         menuSurface.Measure(new Size(w, maxHeight));
         var h = Math.Min(maxHeight, menuSurface.DesiredSize.Height);
-        var y = point.Y + anchor.ActualHeight + 6;
-        if (y + h > height - 10 && point.Y - h - 5 >= top) y = point.Y - h - 5;
+        var y = below;
+        if (y + h > height - 10 && above - h >= top) y = above - h;
         menuSurface.Margin = new(x, Math.Clamp(y, top, Math.Max(top, height - h - 10)), 0, 0);
+    }
+    Grid MenuHeader(string title)
+    {
+        var row = GridOf([Star(), Auto]);
+        row.Margin = new(7, 6, 7, 0);
+        row.Padding = new(0, 0, 0, 5);
+        row.BorderBrush = Line;
+        row.BorderThickness = new(0, 0, 0, 1);
+        var label = Text(title, 14, Ink, true);
+        if (levels.Count > 1)
+        {
+            var heading = GridOf([Px(20), Star()]);
+            heading.Add(Icon("\uE72B", 14, Muted));
+            heading.Add(label, 1).Margin = new(9, 0, 0, 0);
+            var back = row.Add(Clickable(heading, "Back to menu", () =>
+            {
+                if (InTree(row, menuSurface)) PreviousMenu();
+            }, 31));
+            back.HorizontalContentAlignment = H.Stretch;
+            AutomationProperties.SetHelpText(back, title);
+            menuButtons.Add(back);
+        }
+        else row.Add(label).Margin = new(9, 0, 4, 0);
+        var close = row.Add(Tool("\uE711", "Close menu", () =>
+        {
+            if (InTree(row, menuSurface)) CloseMenu(true);
+        }, 30, 12), 1);
+        PressFeedback(close);
+        return row;
     }
     void RenderMenu(SiftMenu.Entry? restore = null)
     {
         var (model, title, _) = levels.Peek();
         bool main = levels.Count == 1 && title == "Sift";
         menuButtons.Clear();
+        menuPrefix = "";
         MenuFace[]? faces = main && model.Items.All(e => e.Text.Length == 0 || e.Enabled)
             ? model.Items.Select(e => new MenuFace(e.Text, e.Glyph, e.Child != null)).ToArray() : null;
         if (faces != null && mainMenuView is { } cached && faces.SequenceEqual(cached.Faces))
@@ -232,20 +307,9 @@ internal sealed partial class BrowserWindow
             return;
         }
         var content = Stack(Quiet ? 0 : 1);
-        content.Padding = new(7);
+        content.Padding = new(7, main ? 7 : 4, 7, 7);
         var scroll = Scroller(content);
-        if (!main)
-        {
-            var row = GridOf([Auto, Star(), Auto]);
-            row.Padding = new(3, 0, 1, 2);
-            if (levels.Count > 1)
-                menuButtons.Add(row.Add(Tool("\uE72B", "Back to menu", PreviousMenu)));
-            var label = row.Add(Text(title, 14, Ink, true), 1);
-            label.Margin = new(8, 0, 4, 0);
-            row.Add(Tool("\uE711", "Close menu", () => CloseMenu(true), 30, 12), 2);
-            content.Children.Add(row);
-            content.Children.Add(new Border { Height = 1, Background = Line, Margin = new(6, 1, 6, 4) });
-        }
+        var header = main ? null : MenuHeader(title);
         Button Make(SiftMenu.Entry entry, FrameworkElement body, string name, double height)
         {
             Button b = null!;
@@ -278,6 +342,7 @@ internal sealed partial class BrowserWindow
                 action.Background = Tile;
                 action.Padding = new(1);
                 action.CornerRadius = new(9);
+                PressFeedback(action);
                 ToolTipService.SetToolTip(action, entry.Text);
                 quick.Add(action, col++);
             }
@@ -291,13 +356,31 @@ internal sealed partial class BrowserWindow
                 continue;
             }
             var parts = entry.Text.Split("    ", 2);
-            var body = GridOf([Px(Quiet ? 18 : 24), Star(), Auto]);
-            if (entry.Glyph != null) body.Add(Icon(entry.Glyph, Quiet ? 13 : 15, Muted));
-            var label = body.Add(Text(parts[0], Quiet ? 13 : 13.5, entry.Enabled ? Ink : Muted), 1);
+            var body = GridOf([Px(Quiet ? 20 : 24), Star(), Auto]);
+            var selected = entry.Glyph == "\uE73E";
+            if (entry.Glyph != null) body.Add(Icon(entry.Glyph, Quiet ? 14 : 15, selected ? Accent : Muted));
+            var label = body.Add(Text(parts[0], Quiet ? 13 : 13.5, selected ? Accent : entry.Enabled ? Ink : Muted, selected), 1);
             label.Margin = new(9, 0, 6, 0);
+            var button = Make(entry, body, entry.Text, Quiet ? 30 : 35);
+            if (selected) AutomationProperties.SetItemStatus(button, "Selected");
             if (entry.Child != null) body.Add(Icon("\uE76C", 11, Muted), 2);
-            else if (parts.Length == 2) body.Add(Text(parts[1], 11.5, Muted), 2);
-            var button = Make(entry, body, entry.Text, Quiet ? 29 : 35);
+            else if (parts.Length == 2)
+            {
+                var hint = parts[1];
+                // Counts, chosen layouts and selected states aren't shortcuts.
+                if (hint is "F11" or "Home" or "End" or "=" or "R" ||
+                    hint.StartsWith("Ctrl+", StringComparison.Ordinal) || hint.StartsWith("Alt+", StringComparison.Ordinal))
+                {
+                    AutomationProperties.SetAcceleratorKey(button, hint);
+                    body.Add(new Border
+                    {
+                        Child = Text(hint, 11, Muted, true), VerticalAlignment = V.Center,
+                        BorderBrush = Line, BorderThickness = new(1),
+                        CornerRadius = new(5), Padding = new(5, 1, 5, 1)
+                    }, 2);
+                }
+                else body.Add(Text(hint, 11.5, Muted), 2);
+            }
             button.HorizontalContentAlignment = H.Stretch;
             button.Padding = new(7, 0, 11, 0);
             label.IsTextTrimmedChanged += (_, _) => ToolTipService.SetToolTip(button,
@@ -306,16 +389,25 @@ internal sealed partial class BrowserWindow
         }
         if (faces != null)
             mainMenuView = new(scroll, faces, menuButtons.ToArray());
-        ShowMenuContent(scroll, title, restore);
+        ShowMenuContent(scroll, title, restore, header);
     }
-    void ShowMenuContent(ScrollViewer scroll, string title, SiftMenu.Entry? restore)
+    void ShowMenuContent(ScrollViewer scroll, string title, SiftMenu.Entry? restore, Grid? header = null)
     {
         int version = ++menuVersion;
-        menuSurface.Child = scroll;
+        FrameworkElement surface = scroll;
+        if (header != null)
+        {
+            // Back and Close stay within reach even at the end of a long menu.
+            var frame = GridOf(null, [Auto, Star()]);
+            frame.Add(header);
+            frame.Add(scroll, 0, 1);
+            surface = frame;
+        }
+        menuSurface.Child = surface;
         Name(menuSurface, title, false);
         menuSurface.Visible(true);
         PlaceMenu();
-        if (menuSurface.Child != scroll) return;
+        if (menuSurface.Child != surface) return;
         if (restore == null && scroll.VerticalOffset > 0) scroll.ChangeView(null, 0, null, true);
         RevealMenu(scroll, restore != null);
         var selected = menuButtons.FirstOrDefault(b => b.Tag != null && ReferenceEquals(b.Tag, restore))
@@ -323,7 +415,7 @@ internal sealed partial class BrowserWindow
         if (selected == null) return;
         void FocusCommand()
         {
-            if (menuVersion == version && menuSurface.Child == scroll)
+            if (menuVersion == version && menuSurface.Child == surface && menuPrefix.Length == 0)
                 selected.Focus(restore == null ? FocusState.Programmatic : FocusState.Keyboard);
         }
         if (selected.IsLoaded) FocusCommand();

@@ -91,6 +91,27 @@ internal sealed partial class BrowserWindow
                     await Navigate(page, url, true);
                     for (int i = 0; i < 100 && (page.Loading || !videoBlocked || !imageBlocked); i++) await Task.Delay(40);
                     string label = priv ? "Private" : "Regular";
+                    // Simulate the playback notification without depending on an audio device.
+                    // The controller and the mute/unmute operations below are real.
+                    page.Playing = true;
+                    RenderTabs();
+                    root.UpdateLayout();
+                    var cell = cells.Single(c => c.Tab == tab);
+                    bool InvokeSpeaker()
+                    {
+                        if (cell.Sound is not { IsLoaded: true, IsEnabled: true, ActualWidth: >= 24 } speaker ||
+                            FrameworkElementAutomationPeer.CreatePeerForElement(speaker) is not ButtonAutomationPeer peer) return false;
+                        peer.Invoke();
+                        return true;
+                    }
+                    bool invoked = InvokeSpeaker();
+                    for (int i = 0; i < 60 && !core.IsMuted; i++) await Task.Delay(20);
+                    check(label + " speaker mutes the WebView2 controller", invoked && core.IsMuted && tab.Muted && Current == tab);
+                    page.Playing = false;
+                    RenderTabs();
+                    invoked = InvokeSpeaker();
+                    for (int i = 0; i < 60 && core.IsMuted; i++) await Task.Delay(20);
+                    check(label + " speaker restores sound after playback stops", invoked && !core.IsMuted && !tab.Muted && Current == tab);
                     var extract = await core.ExecuteScriptAsync($$"""
                         (() => {
                           const doc = document.implementation.createHTMLDocument("Field notes from the coast");

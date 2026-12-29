@@ -200,6 +200,7 @@ public sealed class Session
     }
     public string StartColor { get; set; } = "Plain";
     public bool SimpleStart { get; set; }
+    public bool? ShowRibbons { get; set; }
     public List<Link> Shortcuts { get; set; } = [];
     public bool PrivateByDefault { get; set; }
     public int ProfileDefaultsVersion { get; set; }

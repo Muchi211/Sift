@@ -1,5 +1,5 @@
 Sift for Windows
-Public preview 0.9.1  |  x64  |  29 December 2026
+Public preview 0.9.2  |  x64  |  29 December 2026
 
 Start
 
@@ -11,7 +11,19 @@ For the portable build, extract the entire ZIP or 7z archive to a folder and ope
 
 The app targets 64-bit Windows 10 build 19041 or later and Windows 11. Full pages require a current Microsoft Edge WebView2 Evergreen Runtime. The app will not install or change the runtime, modify your default browser or use your Windows account to sign you into websites.
 
-What changed in 0.9.1
+What changed in 0.9.2
+
+A new Sift icon and start page. Click the pencil to choose Ribbons or Gradient. Plain and Search only keep the page clear. Sift draws the ribbons below your shortcuts without network requests or animation loops.
+
+Faster feedback. Quick uses 96 ms transitions. Smooth adds a short spring. Windows can turn effects off.
+
+Jump back. Press Ctrl+K to see your last used tab in this Space and privacy mode first. Press Enter to switch. Type to find another tab, a Space or a browser command. Alt+D focuses the address bar.
+
+Keyboard navigation. Type the first letters of a menu item to focus it, then press Enter. Alt+1–9 switches Spaces. Ctrl+Shift+S moves your tabs between the sidebar and the top. Use Ctrl+Alt+←/→ between split panes.
+
+Tab audio. Click the speaker on a playing tab to mute it without switching. For pinned or compact tabs, use ⋯ → Tabs and layout → Tab audio. The list is limited to the current Space and privacy mode.
+
+Starting Sift
 
 You can type as soon as the address field appears. Sift skips web page checks on a blank tab and avoids selecting over text you have already entered. The first start after installing can take longer as Windows loads the app files. Sift closes completely by default.
 
