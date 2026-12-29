@@ -6,12 +6,16 @@ namespace Sift;
 internal sealed partial class BrowserWindow
 {
     BrowserTab? dragged;
-    double TabHeight => state.CompactControls ? 30 : 35;
+    // Search's sideRow / sideTitle, ported from Prefs.swift at 92ae8df.
+    // Copyright (c) 2026 Office Commun, MIT. See LICENSE-Search.txt.
+    double TabHeight => Quiet ? (state.CompactControls ? 28 : 36) : (state.CompactControls ? 30 : 35);
+    double TabTitleSize => Quiet ? (state.CompactControls ? 12.5 : 14) : 13;
+    double PinHeight => state.CompactControls ? 34 : 44;
     void SetCompactControls(bool compactControls)
     {
         if (state.CompactControls == compactControls) return;
         state.CompactControls = compactControls;
-        head.Height = compactControls ? 40 : 46;
+        ResizeBar();
         tabStyle = null;
         RenderTabs();
         if (overlay != null) PlaceOverlay();
@@ -20,7 +24,7 @@ internal sealed partial class BrowserWindow
     }
     // Keep rows and keyboard focus in place during page loads, switches,
     // theme changes, and routine tab additions and removals.
-    readonly record struct TabStyle(Space Space, string Name, int Tint, int Count, bool Top, bool Folded, double Width);
+    readonly record struct TabStyle(Space Space, string Name, int Tint, int Count, bool Top, bool Folded, double Width, bool Quiet);
     readonly record struct Badge(string Label, string Url, bool Muted, bool Playing, bool Sleeping,
         bool Loading, bool Split, object? Favicon);
     sealed record Cell(BrowserTab Tab, bool Pinned, Border Host, bool Small, bool Top)
@@ -32,6 +36,7 @@ internal sealed partial class BrowserWindow
         public Border Marker = new() { IsHitTestVisible = false, CornerRadius = new(2), Opacity = 0 };
         public BrushTransition? SelectionFade;
         public bool Selected;
+        public bool Hovered;
     }
     TabStyle? tabStyle;
     readonly List<Cell> cells = [];
@@ -39,7 +44,7 @@ internal sealed partial class BrowserWindow
     bool RefreshSelection(BrowserTab previous, BrowserTab current)
     {
         if (tabStyle != new TabStyle(Here, Here.Name, Here.Tint, state.Spaces.Count,
-            state.TopTabs, Folded, Folded ? 74 : state.SideWidth) || cells.Count != Here.Tabs.Count ||
+            state.TopTabs, Folded, Folded ? 74 : state.SideWidth, Quiet) || cells.Count != Here.Tabs.Count ||
             lastActive?.Tab != previous || lastActive.Last?.Split != false)
             return false;
         Cell? target = null;
@@ -60,11 +65,11 @@ internal sealed partial class BrowserWindow
         if (!ready || quitting)
             return;
         bool top = state.TopTabs;
-        side.Visible(!top && !full);
+        side.Visible(!top && !full && !HiddenColumn);
         strip.Visible(top && !full);
         head.Visible(!full);
         side.Width = Folded ? 74 : state.SideWidth;
-        var style = new TabStyle(Here, Here.Name, Here.Tint, state.Spaces.Count, top, Folded, side.Width);
+        var style = new TabStyle(Here, Here.Name, Here.Tint, state.Spaces.Count, top, Folded, side.Width, Quiet);
         if (style == tabStyle)
         {
             if (cells.Count > Here.Tabs.Count)
@@ -98,8 +103,10 @@ internal sealed partial class BrowserWindow
                 return;
             }
         }
-        side.Padding = new(8, 1, 4, 7);
-        bool newFooter = bottomTools.Child == null || tabStyle?.Folded != Folded;
+        // The resize grip occupies the last four pixels of the trailing inset.
+        side.Padding = Quiet ? new(10, 4, 6, 10) : new(8, 1, 4, 7);
+        tabRow.Spacing = Quiet ? 2 : 3;
+        bool newFooter = bottomTools.Child == null || tabStyle?.Folded != Folded || tabStyle?.Quiet != Quiet;
         cells.Clear();
         tabStyle = style;
         tabColumn.Children.Clear();
@@ -130,7 +137,9 @@ internal sealed partial class BrowserWindow
         {
             if (state.Spaces.Count > 1 && !Folded)
                 spaceButton.Child = SpaceSwitch(false);
-            if (Here.Tabs.Any(t => t.Pinned))
+            if (Quiet && Here.Tabs.Any(t => t.Pinned))
+                AddSearchPins();
+            else if (Here.Tabs.Any(t => t.Pinned))
             {
                 Grid? line = null;
                 int pos = 0, perLine = Folded ? 1 : Math.Max(2, (int)((side.Width - 12) / 64));
@@ -149,15 +158,59 @@ internal sealed partial class BrowserWindow
             }
             foreach (var t in Here.Tabs.Where(t => !t.Pinned))
                 tabColumn.Children.Add(TabRow(t, Folded, false));
-            var add = RowLink("\uE710", "New tab", "Ctrl+T", () => NewTab(), Folded);
+            var add = Quiet ? QuietNewTab() : RowLink("\uE710", "New tab", "Ctrl+T", () => NewTab(), Folded);
             add.Height = TabHeight;
-            add.Opacity = .85;
+            add.Opacity = Quiet ? 1 : .85;
             Name(add, "New tab  Ctrl+T");
             tabColumn.Children.Add(add);
             if (newFooter)
                 bottomTools.Child = SidebarTools(Folded);
         }
         ScrollToCurrent();
+    }
+    // Side.swift pinRows / pinCells. Keep short groups at least three slots
+    // wide when they fit. Balance longer groups so no pin is stranded below.
+    // The Windows port keeps two distinct targets inside every tile.
+    static IEnumerable<(int Count, int Slots)> PinRows(int count, double room, double square)
+    {
+        if (count <= 0) yield break;
+        int fits = Math.Clamp((int)((room + 4) / (Math.Max(49, square) + 4)), 1, 4);
+        int rows = (count + fits - 1) / fits;
+        for (int i = 0; i < rows; i++)
+        {
+            int n = count / rows + (i < count % rows ? 1 : 0);
+            yield return (n, rows == 1 ? Math.Max(n, Math.Min(3, fits)) : n);
+        }
+    }
+    void AddSearchPins()
+    {
+        var pins = Here.Tabs.Where(t => t.Pinned).ToArray();
+        double room = side.Width - 20 - side.BorderThickness.Right;
+        var grid = Stack(4);
+        int pos = 0;
+        foreach (var (count, slots) in PinRows(pins.Length, room, PinHeight))
+        {
+            var line = GridOf(Enumerable.Repeat(Star(), slots).ToArray());
+            line.ColumnSpacing = 4;
+            for (int i = 0; i < count; i++) line.Add(TabRow(pins[pos++], true, false), i);
+            grid.Children.Add(line);
+        }
+        tabColumn.Children.Add(grid);
+        var rule = Rule();
+        rule.Margin = new(0, 3, 0, 3);
+        tabColumn.Children.Add(rule);
+    }
+    Button QuietNewTab()
+    {
+        var content = GridOf(Folded ? [Star()] : [Px(15), Star()]);
+        content.Add(Icon("\uE710", 11, Muted));
+        if (!Folded)
+            content.Add(Text("New tab", TabTitleSize, Muted), 1).Margin = new(8, 0, 0, 0);
+        var add = Clickable(content, "New tab  Ctrl+T", () => NewTab(), TabHeight);
+        add.Padding = new(Folded ? 0 : 10, 0, 0, 0);
+        add.HorizontalContentAlignment = H.Stretch;
+        add.CornerRadius = new(9);
+        return add;
     }
     Button TabLayoutButton()
     {
@@ -169,16 +222,18 @@ internal sealed partial class BrowserWindow
     {
         // One row normally, a two-by-two pad in the compact sidebar. Keep
         // all four actions outside the scroller, even with dozens of tabs.
-        var tools = folded ? GridOf([Star(), Star()], [Auto, Auto]) : GridOf([Star(3), Star(), Star(), Star()]);
+        var tools = folded ? GridOf([Star(), Star()], [Auto, Auto]) :
+            Quiet ? GridOf([Auto, Auto, Auto, Auto]) : GridOf([Star(3), Star(), Star(), Star()]);
         tools.BorderBrush = Line;
-        tools.BorderThickness = new(0, 1, 0, 0);
+        tools.BorderThickness = new(0, Quiet ? 0 : 1, 0, 0);
+        if (Quiet) tools.ColumnSpacing = 2;
         tools.Margin = new(0, 5, 0, 0);
         tools.Padding = new(0, 5, 0, 0);
         Button spaces = null!;
         spaces = Tool("\uE8F1", "Spaces", () => SpaceMenu(spaces));
         var search = Tool("\uE721", "Search tabs and tools  Ctrl+K", () => ShowAddress(true));
         var settings = Tool("\uE713", "Settings  Ctrl+,", () => ShowPanel("Settings"));
-        if (!folded)
+        if (!folded && !Quiet)
         {
             var label = GridOf([Px(16), Star()]);
             label.Add(Icon("\uE713", 15, Muted));
@@ -191,9 +246,13 @@ internal sealed partial class BrowserWindow
         for (int i = 0; i < buttons.Length; i++)
         {
             var button = buttons[i];
-            button.Width = double.NaN;
-            button.Height = 32;
-            if (button.Content is FontIcon icon) icon.Foreground = Muted;
+            button.Width = Quiet && !folded ? 28 : double.NaN;
+            button.Height = Quiet ? 28 : 32;
+            if (button.Content is FontIcon icon)
+            {
+                icon.Foreground = Muted;
+                if (Quiet) icon.FontSize = 14;
+            }
             tools.Add(button, folded ? i % 2 : i, folded ? i / 2 : 0);
         }
         return tools;
@@ -278,19 +337,35 @@ internal sealed partial class BrowserWindow
             else if (cell.SelectionFade != null) cell.Host.BackgroundTransition = null;
             cell.Marker.Opacity = active ? 1 : 0;
         }
-        cell.Host.Background = active ? SelectedFill : t.Pinned ? Tile : Clear;
-        cell.Host.BorderBrush = badge.Split ? Brush(Tints[Here.Tint], active ? (byte)150 : (byte)55) : active ? ShellEdge : Clear;
-        if (cell.Close?.Content is FontIcon icon)
-            icon.Foreground = active ? Ink : Muted;
-        if (cell.Title != null)
+        cell.Host.BorderBrush = badge.Split ? Brush(Tints[Here.Tint], active ? (byte)150 : (byte)55) : active && !Quiet ? ShellEdge : Clear;
+        if (Quiet) UpdateQuietRow(cell);
+        else
         {
-            cell.Title.Foreground = active ? Ink : Muted;
+            cell.Host.Background = active ? SelectedFill : t.Pinned ? Tile : Clear;
+            if (cell.Close?.Content is FontIcon icon) icon.Foreground = active ? Ink : Muted;
+            if (cell.Title != null) cell.Title.Foreground = active ? Ink : Muted;
         }
         if (active)
         {
             tabFocus = cell.Host;
             lastActive = cell;
         }
+    }
+    void UpdateQuietRow(Cell cell)
+    {
+        // The live wash is the marker, underneath both buttons. Never
+        // replace controls while a pointer has capture.
+        cell.Host.Background = cell.Selected ? Clear : cell.Hovered ? Wash : cell.Pinned ? Tile : Clear;
+        if (cell.Title != null)
+            cell.Title.Foreground = cell.Selected || cell.Hovered ? Ink : Muted;
+        var close = cell.Close!;
+        bool reveal = cell.Selected || cell.Hovered || cell.Hit!.FocusState != FocusState.Unfocused ||
+            close.FocusState != FocusState.Unfocused;
+        close.Opacity = reveal ? 1 : 0;
+        close.IsHitTestVisible = reveal;
+        // Unoccupied tiles show their mark in the centre. Revealing the
+        // close button restores the two independent hit regions.
+        if (cell.Small) Grid.SetColumnSpan(cell.Hit!, reveal ? 1 : 2);
     }
     FrameworkElement SpaceSwitch(bool small)
     {
@@ -348,7 +423,7 @@ internal sealed partial class BrowserWindow
     FrameworkElement Mark(BrowserTab t, bool small)
     {
         var p = pages.GetValueOrDefault(t.Id);
-        var size = small ? 18 : 16;
+        var size = small ? 18 : Quiet ? (state.CompactControls ? 15 : 17) : 16;
         if (t.Local)
             return Icon(FileGlyph(t.LocalPath!), 14, Muted);
         if (t.Private)
@@ -366,13 +441,16 @@ internal sealed partial class BrowserWindow
     void UpdateTabContents(Cell cell, BrowserTab t, PageState? p)
     {
         bool small = cell.Small;
-        var body = GridOf(small ? [Star()] : [Px(21), Star(), Auto]);
-        body.Add(Mark(t, small));
+        bool plain = Quiet && !small && t.IsBlank && !t.Private;
+        double markSize = Quiet ? (state.CompactControls ? 15 : 17) : 21;
+        var body = GridOf(small ? [Star()] : [Px(plain ? 0 : markSize), Star(), Auto]);
+        if (!plain) body.Add(Mark(t, small));
         if (!small)
         {
-            string title = t.IsBlank && !t.Private && t.Title.Length == 0 ? "Start page" : t.Label;
-            var text = cell.Title = body.Add(Text(title, 13, Muted), 1);
-            text.Margin = new(5, 0, 3, 0);
+            string title = t.IsBlank && !t.Private && t.Title.Length == 0
+                ? (Quiet ? "New Tab" : "Start page") : t.Label;
+            var text = cell.Title = body.Add(Text(title, TabTitleSize, Muted), 1);
+            text.Margin = new(plain ? 0 : Quiet ? 8 : 5, 0, 3, 0);
             if (t.Muted || p?.Playing == true)
                 body.Add(Icon(t.Muted ? "\uE74F" : "\uE767", 12, Muted), 2);
             else if (Here.Panes.Contains(t.Id))
@@ -389,26 +467,51 @@ internal sealed partial class BrowserWindow
         // The select and close buttons occupy separate columns in every layout.
         // This also gives pinned, touch and compact tabs a real close target.
         var row = GridOf([Star(), Auto]);
-        cell.Host.CornerRadius = new(10);
+        cell.Host.CornerRadius = new(Quiet ? 9 : 10);
         cell.Host.BorderThickness = new(1);
         // The accent is decorative. The text, hit area and close button stay still.
         var marker = row.Add(cell.Marker, 0, 0, 2);
-        marker.Background = Accent;
-        marker.Width = top ? 23 : 3;
-        marker.Height = top ? 3 : 17;
-        marker.HorizontalAlignment = top ? H.Center : H.Left;
-        marker.VerticalAlignment = top ? V.Bottom : V.Center;
-        Canvas.SetZIndex(marker, 1);
+        if (Quiet)
+        {
+            row.Background = Clear;
+            marker.Background = SelectedFill;
+            marker.CornerRadius = new(9);
+            marker.Margin = new(-1);
+        }
+        else
+        {
+            marker.Background = Accent;
+            marker.Width = top ? 23 : 3;
+            marker.Height = top ? 3 : 17;
+            marker.HorizontalAlignment = top ? H.Center : H.Left;
+            marker.VerticalAlignment = top ? V.Bottom : V.Center;
+            Canvas.SetZIndex(marker, 1);
+        }
         if (top)
             row.Width = small ? 62 : 184;
-        var b = cell.Hit = row.Add(Clickable("", t.Label, () => Select(t), TabHeight));
+        double height = Quiet ? (small && !top ? PinHeight : TabHeight) - 2 : TabHeight;
+        var b = cell.Hit = row.Add(Clickable("", t.Label, () => Select(t), height));
         b.HorizontalContentAlignment = H.Stretch;
-        b.Padding = small ? new(1, 0, 0, 0) : new(6, 0, 3, 0);
+        b.Padding = small ? new(1, 0, 0, 0) : Quiet ? new(9, 0, 0, 0) : new(6, 0, 3, 0);
         b.CornerRadius = new(9);
         PressFeedback(b);
-        var close = cell.Close = row.Add(Tool("\uE711", "Close tab", () => CloseTab(t), small ? 24 : 28, 13), 1);
-        close.Height = 28;
-        close.Margin = new(0, 0, small ? 1 : 2, 0);
+        var close = cell.Close = row.Add(Tool("\uE711", "Close tab", () => CloseTab(t), small ? 24 : Quiet ? 30 : 28, 13), 1);
+        close.Height = Quiet ? height : 28;
+        close.Margin = Quiet ? new(0) : new(0, 0, small ? 1 : 2, 0);
+        if (Quiet)
+        {
+            b.Resources["ButtonBackgroundPointerOver"] = Clear;
+            close.Resources["ButtonBackgroundPointerOver"] = Clear;
+            close.Content = new Border
+            {
+                Width = 15, Height = 15, CornerRadius = new(8), Background = Line,
+                Child = Icon("\uE711", 8, Muted)
+            };
+            row.PointerEntered += (_, _) => { cell.Hovered = true; UpdateQuietRow(cell); };
+            row.PointerExited += (_, _) => { cell.Hovered = false; UpdateQuietRow(cell); };
+            row.GotFocus += (_, _) => UpdateQuietRow(cell);
+            row.LostFocus += (_, _) => UpdateQuietRow(cell);
+        }
         PressFeedback(close);
         row.RightTapped += (_, e) => { e.Handled = true; TabMenu(b, t); };
         b.KeyDown += (_, e) =>
@@ -569,9 +672,11 @@ internal sealed partial class BrowserWindow
     string ChosenLayout => state.TopTabs ? TopLayout : state.Folded ? CompactLayout : LeftLayout;
     void ChooseLayout(string mode)
     {
-        bool changed = mode != ChosenLayout;
+        bool changed = mode != ChosenLayout || HiddenColumn;
+        state.SidebarHidden = false;
         state.TopTabs = mode == TopLayout;
         state.Folded = mode == CompactLayout;
+        ResizeBar();
         RenderTabs();
         LayoutPages();
         if (changed) AnimateLayout();
@@ -602,6 +707,8 @@ internal sealed partial class BrowserWindow
         m.Divider();
         m.Group("Tabs and layout", "\uE8A9", group =>
         {
+            if (Quiet && !state.TopTabs)
+                group.Option(HiddenColumn ? "Show sidebar    Ctrl+S" : "Hide sidebar    Ctrl+S", ToggleLayout, "\uE8A0");
             group.Option("Tab layout    " + ChosenLayout, () => ShowLayouts(more), "\uE90C");
             group.Option("Spaces", () => SpaceMenu(more), "\uE8F1");
             group.Option("Split view", SplitMenu, "\uE8A9");

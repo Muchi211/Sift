@@ -18,7 +18,7 @@ internal sealed partial class BrowserWindow
         int active = downloads.Count(d => d.Private == Current.Private && !d.Finished);
         if (downloadButton.Content is FontIcon icon)
             icon.Foreground = active > 0 ? Accent : Muted;
-        downloadButton.Visible(root.ActualWidth >= 635);
+        downloadButton.Visible(root.ActualWidth >= 635 && (!Quiet || active > 0));
         Name(downloadButton, active == 0 ? "Downloads  Ctrl+J" : $"Downloads  ·  {active} active  ·  Ctrl+J");
     }
     async void StartDownload(PageState page, CoreWebView2DownloadStartingEventArgs e)

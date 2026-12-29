@@ -107,13 +107,13 @@ internal sealed partial class BrowserWindow
         foreach (var button in appearanceChoices.Children.OfType<Button>())
         {
             bool selected = button.Tag is string value && state.Theme == value;
-            button.Background = selected ? Brush(0x315fbe) : Clear;
-            button.BorderBrush = Clear;
-            button.Resources["ButtonBackgroundPointerOver"] = selected ? Brush(0x2957b0) : Tile;
-            button.Resources["ButtonBackgroundPressed"] = selected ? Brush(0x224992) : Wash;
+            button.Background = selected ? Ground : Clear;
+            button.BorderBrush = selected ? Line : Clear;
+            button.Resources["ButtonBackgroundPointerOver"] = Tile;
+            button.Resources["ButtonBackgroundPressed"] = Wash;
             if (button.Content is StackPanel content)
             {
-                var color = selected ? Brush(0xffffff) : Ink;
+                var color = selected ? Ink : Muted;
                 ((FontIcon)content.Children[0]).Foreground = color;
                 ((TextBlock)content.Children[1]).Foreground = color;
             }

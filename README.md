@@ -5,30 +5,32 @@
 # Sift for Windows
 
 A quiet place to search, read and switch between spaces.  
-Windows 10 and 11 · x64 · Preview 0.6.2 · No Sift account required
+Windows 10 and 11 · x64 · Preview 0.7.0 · No Sift account required
 
 **[Download for Windows](https://github.com/Muchi211/Sift/releases/latest)** &nbsp; · &nbsp; [Quick start](Start-here.txt) &nbsp; · &nbsp; [What’s new](#whats-new)
 
 </div>
 
-![Sift’s new tab with a search field and a compact row of shortcuts](Screenshots/new.png)
+![Sift’s new tab with a single address field and the tab column on the left](Screenshots/new.png)
 
 **Already using Sift?** Open **⋯ → Check for updates** to download and restart. Your local profiles stay in place.
 
-**First install** · Review the [Microsoft component terms](Notices/WinAppSDK-License.txt) before downloading. Choose **Setup** for an installed copy or **Portable** to run from a folder. The Windows binaries are unsigned. Sift checks a separately signed manifest for updates.
+**First install** · Review the [Microsoft component terms](Notices/WinAppSDK-License.txt) before downloading. Choose **Setup** for an installed copy or **Portable** to run from a folder. The portable 7z and ZIP have identical contents. Choose 7z for the smallest download if your extractor supports it. The Windows binaries are unsigned. Sift checks a separately signed manifest for updates.
 
 ## What’s new
 
-- **NoMusic stays on.** Press **Ctrl+Alt+F** to choose Lite or Standard. Sift automatically reconnects supported players and remembers the setting for this profile. Existing verified downloads start with Standard.
-- **Check the current player.** The panel distinguishes a ready filter from audio flowing through both processors. See why a player is unavailable or turn the filter off in one click.
-- **Manage extensions** with **Ctrl+Shift+E**. Open uBlock Origin, HaramBlur, NoMusic or a local extension. Common options come first. Technical details expand in place.
-- **Switch tabs and open menus** with shorter, interruptible feedback. Repeated actions skip animation, and off-screen tabs scroll into view immediately.
+- **One field for addresses, searches and commands.** Type a website or a query on a new tab. Try `privacy settings` or `open NoMusic` for a local command. Select the search result underneath to search for the same words online.
+- **More room for the page.** The default layout uses a slim window bar, a neutral tab column and a full-width page. Press **Ctrl+S** to hide or restore the column. Pinned tabs arrange themselves in balanced rows. The close button appears on the active tab and on hover or keyboard focus.
+- **Searchable Settings.** Press **Ctrl+,** and type a feature name. Under **General**, enable **Show full toolbar** to bring back the previous toolbar and start layout. The choice stays with your profile.
+- **Still close at hand.** Press **Ctrl+K** for tabs and tools, **Ctrl+Shift+E** for extensions, **Ctrl+Alt+F** for NoMusic or **Ctrl+O** for local files.
 
 <details>
 <summary><strong>Screenshots and shortcuts</strong></summary>
 
-| Extension manager | Media controls |
+| Pinned tabs | Settings |
 | --- | --- |
+| [![Five pinned tabs](Screenshots/pins.png)](Screenshots/pins.png) | [![Settings in dark mode](Screenshots/settings.png)](Screenshots/settings.png) |
+| **Extension manager** | **Media controls** |
 | [![Manage extensions](Screenshots/addons.png)](Screenshots/addons.png) | [![HaramBlur and all-media controls](Screenshots/media-options.png)](Screenshots/media-options.png) |
 | **Search within PDFs** | **English and Arabic documents** |
 | [![Local PDF search](Screenshots/pdf-find.png)](Screenshots/pdf-find.png) | [![Offline document reader](Screenshots/document.png)](Screenshots/document.png) |
@@ -38,7 +40,7 @@ Windows 10 and 11 · x64 · Preview 0.6.2 · No Sift account required
 - **Ctrl+Shift+E** opens Extensions. Review a local Manifest V3 ZIP or folder before adding it to this profile. The same panel opens individual controls for HaramBlur, NoMusic and uBlock Origin.
 - **Ctrl+Alt+B** opens the two media controls. Use **Detected items → Block** for a solid cover over items flagged by HaramBlur. **All media → Block** stops new image and media requests independently.
 - **Ctrl+O** opens the continuous PDF and image viewer. **Ctrl+F** searches embedded PDF text. The page icon opens a selectable text view for the current page. Word and EPUB text previews support headings, zoom and search.
-- **Customize start page** is on the pencil button or in Settings. Choose a background, keep up to six local shortcuts or switch to Search only. Regular and private start pages share the layout. Private tabs omit all saved sites.
+- Open **Settings → General → Customize start page**. Choose a background, keep up to six local shortcuts or switch to Search only. Regular and private start pages share the layout. Private tabs omit all saved sites.
 
 </details>
 
@@ -60,22 +62,22 @@ This is a preview. The 0.6.0 [Windows engine check](https://github.com/Muchi211/
 <details>
 <summary><strong>Menus, appearance and Windows defaults</strong></summary>
 
-Open **⋯** or press **Alt+F** or **F10**. Click a group to see its actions in place, use Back to return, or press Escape to close. The keyboard also supports the arrow keys and Enter. You can switch directly from a panel to a tab or another toolbar action. Settings search spans General, Tabs, Privacy and Tools.
+Open **⋯** or press **Alt+F** or **F10**. Click a group to see its actions in place, use Back to return, or press Escape to close. The keyboard also supports the arrow keys and Enter. You can switch directly from a panel to a tab or another toolbar action. Settings search spans General, Tabs, Browsing, Privacy, Extensions and About.
 
 **Default browser.** Install the MSI or upgrade the installed version. Open **Settings → General → Default browser** or search for `default browser` with **Ctrl+K**. In Windows Default apps, choose **Sift** and **Set default**. If Windows lists individual protocols, choose Sift for HTTP and HTTPS. You can also select it for .htm and .html files, which open in the restricted local viewer. The MSI registers Sift as an option for the current user. Windows keeps your current choices until you change them. A portable copy cannot register itself. Links open in your startup profile and use that profile’s default privacy mode.
 
-**System theme.** New profiles follow Windows. Existing profiles keep their saved preference. Choose **⋯ → Appearance → System** to follow Windows again. Right-clicking the toolbar moon or sun also opens all three choices.
+**System theme.** New profiles follow Windows. Existing profiles keep their saved preference. Choose **⋯ → Appearance → System** to follow Windows again. With the full toolbar enabled, right-click the moon or sun to see all three choices.
 
 </details>
 
 <details>
 <summary><strong>Tabs, search and media controls</strong></summary>
 
-Press **Ctrl+K** to search tabs and tools. Type `dark`, `bookmarks` or `updates` to jump to a control. The new-tab field searches the web and shows matching bookmarks or history locally. The icon in the field opens search and text-view options. Use **Ctrl+L** for the address, **Ctrl+S** to fold the sidebar and **Ctrl+,** for Settings.
+Press **Ctrl+K** to search tabs and tools. Type `dark`, `bookmarks` or `updates` to jump to a control. The new-tab field searches the web and shows matching bookmarks or history locally. Change the search provider in **Settings → General** and text view in **Settings → Browsing**. Use **Ctrl+L** for the address, **Ctrl+S** to fold the sidebar and **Ctrl+,** for Settings.
 
-- **Appearance.** Use the moon or sun in the toolbar, press **Ctrl+Shift+U**, or choose Light, Dark or System at the top of Settings. The choice is per profile. Compatible sites receive the preference. Some websites use their own colors.
-- **Tabs.** Use the visible ×, middle-click, **Ctrl+W** or **Ctrl+F4** to close a tab. **Ctrl+Shift+T** reopens a regular website. Right-click a tab for pinning, duplication and bulk close actions. Bulk close keeps pinned tabs, tabs in the other browsing mode and tabs with active website downloads. **Ctrl+T** keeps private tabs private. **Ctrl+N** always opens a regular tab.
-- **Navigation.** The Home button and **Alt+Home** use the page selected in Settings. The default opens a blank tab. Right-click the address for copy or paste and go. **Ctrl+Shift+L** copies the page address. The star toggles a bookmark. **Ctrl+Shift+D** bookmarks the regular web tabs in this Space.
+- **Appearance.** Press **Ctrl+Shift+U**, or choose Light, Dark or System at the top of Settings. The choice is per profile. Compatible sites receive the preference. Some websites use their own colors.
+- **Tabs.** Use the × on the active tab, middle-click, **Ctrl+W** or **Ctrl+F4** to close a tab. **Ctrl+Shift+T** reopens a regular website. Right-click a tab for pinning, duplication and bulk close actions. Bulk close keeps pinned tabs, tabs in the other browsing mode and tabs with active website downloads. **Ctrl+T** keeps private tabs private. **Ctrl+N** always opens a regular tab.
+- **Navigation.** **Alt+Home** uses the page selected in Settings. The default opens a blank tab. Right-click the address for copy or paste and go. **Ctrl+Shift+L** copies the page address. **Ctrl+D** toggles a bookmark. **Ctrl+Shift+D** bookmarks the regular web tabs in this Space.
 - **Page tools.** Use **Ctrl+F** to find text, **F3** and **Shift+F3** to move between matches, **Ctrl+P** for web print preview, and **Ctrl+plus**, **Ctrl+minus** or **Ctrl+0** for zoom. Full-page keyboard zoom adjusts document scale independently of WebView2's native wheel zoom. Reader, PDF and text-file searches run locally. PDFs and images have dedicated zoom controls.
 - **Performance.** Sift reuses toolbar elements, tab controls, color brushes and the current single-pane layout. The app skips unchanged session writes and reuses the active site's hostname during request filtering. Animations follow Windows preferences and the Reduce animations switch. The WebView2 engine starts on demand.
 
@@ -133,18 +135,18 @@ The public channel requires a stable release tagged vMAJOR.MINOR.PATCH with a ma
 
 ## Development
 
-Sift is an independent Windows adaptation of Search by Office Commun. It uses C#, WinUI 3 and Microsoft Edge WebView2.
+Sift is an independent Windows adaptation of Search by Office Commun. It uses C#, WinUI 3 and Microsoft Edge WebView2. The new window layout ports the [MIT-licensed Search interface](https://github.com/driceroland/Search/tree/92ae8dfb771c00b4b7eb3764d0001888b1a53f38/Sources/Search). See [the source credits](Notices/Sift.txt) for the design, tab grid, address field and settings code. Sift keeps its own name, icon and Windows controls.
 
 <details>
 <summary><strong>Build from source</strong></summary>
 
-Use a recent x64 Windows installation with .NET SDK 10 and 64-bit PowerShell 7. The preview was built with SDK 10.0.403. Extract the source somewhere with a short, writable path. Run these commands in that directory. NuGet restores the locked packages on the first build.
+Use a recent x64 Windows installation with .NET SDK 10 and 64-bit PowerShell 7. Use SDK 10.0.403 to match the locked ILLink tools. Extract the source somewhere with a short, writable path. Run these commands in that directory. NuGet restores the locked packages on the first build.
 
 ```powershell
 ./Packaging/Build.ps1
 ```
 
-The script runs the local checks, publishes the self-contained app to `artifacts/runtime` and writes a portable ZIP. It leaves any existing output folder untouched. Use `-Destination` with a fresh folder for another build. The app contains the .NET and WinUI components. Full browsing requires a current [Evergreen WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+The script runs the local checks, publishes the self-contained app to `artifacts/runtime` and writes a portable ZIP. Add `-SevenZip "C:\Program Files\7-Zip\7z.exe"` to also produce the solid 7z archive. The release uses partial trimming for framework code and keeps the three Sift assemblies, WebView2 projection and WinRT runtime rooted. JSON reflection remains enabled for saved profiles, extension data and signed updates. Packaging keeps the raw publish output for developers, omits optional CLR debugging and dump utilities from the distribution and stores the original blocklist in Brotli format. Sift checks the decompressed bytes against the pinned SHA-256. It leaves any existing output folder untouched. Use `-Destination` with a fresh folder for another build. The app contains the .NET and WinUI components. Sift shares the Windows web engine across applications. It does not bundle a copy of Chromium. Full browsing requires a current [Evergreen WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 For an MSI as well, use WiX Toolset 5.0.2. These commands install a build tool into a local tools directory and build the setup package. They do not run the installer.
 

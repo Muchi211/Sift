@@ -39,6 +39,7 @@ internal sealed partial class BrowserWindow
         try
         {
             Verify("Microsoft component terms are bundled for offline review", App.ComponentTerms().Length > 10000);
+            Verify("Runtime includes the complete verified filter list", Shield.Size > 195000);
             Verify("WinUI window attached", root.IsLoaded && root.ActualHeight > 0 && root.ActualWidth > 0);
             App.TraceCheck($"Root {root.ActualWidth} x {root.ActualHeight}");
             if (Environment.GetEnvironmentVariable("SIFT_TEST_SWITCHES") == "1")
@@ -71,7 +72,16 @@ internal sealed partial class BrowserWindow
             await Until(() => root.ActualTheme == ElementTheme.Light && !Night, 2);
             Verify("New tabs can default to private", testPrivate.Private && testPrivate.Label == "Private tab");
             Verify("Minimal private window", location.Visibility == Visibility.Collapsed && shield.Visibility == Visibility.Collapsed && refresh.Visibility == Visibility.Collapsed);
+            Verify("Quiet default fills the page and keeps native menus accessible",
+                Quiet && side.Width == 232 && stage.Margin.Right == 0 && stage.BorderThickness.Left == 0 &&
+                !state.TopTabs && head.Height == 34 && appearanceToggle.Visibility == Visibility.Collapsed &&
+                addonButton.Visibility == Visibility.Visible && more.Visibility == Visibility.Visible);
             await Capture("private");
+            SetQuiet(false);
+            await Task.Delay(120);
+            Verify("Full toolbar can be restored per profile", !store.Load().Quiet && head.Height == 40 &&
+                appearanceToggle.ActualWidth > 20 && downloadButton.ActualWidth > 20);
+            await Capture("toolbar");
             state.ReduceMotion = true;
             ToggleLayout();
             ToggleLayout();
@@ -101,7 +111,23 @@ internal sealed partial class BrowserWindow
             CloseTab(Current);
             CloseTab(testPrivate);
             state.PrivateByDefault = false;
+            SetQuiet(true);
+            await Task.Delay(145);
+            Verify("Quiet window restores a single search field", store.Load().Quiet && head.Height == 34 &&
+                pages[Current.Id].Input is { IsLoaded: true, ActualWidth: > 200 } && stage.BorderThickness.Left == 0);
             await Capture("new");
+            var beforeFold = pages[Current.Id].Input;
+            double oldPageWidth = stage.ActualWidth;
+            ToggleLayout();
+            root.UpdateLayout();
+            Verify("Hide sidebar gives the page its full width", HiddenColumn && side.Visibility == Visibility.Collapsed &&
+                seam.Visibility == Visibility.Collapsed && stage.ActualWidth > oldPageWidth + 180 &&
+                layoutToggle.IsEnabled && layoutToggle.ActualWidth > 20 && pages[Current.Id].Input == beforeFold);
+            await Capture("focus");
+            ToggleLayout();
+            root.UpdateLayout();
+            Verify("Restore sidebar preserves width and field", !HiddenColumn && side.Visibility == Visibility.Visible &&
+                Math.Abs(stage.ActualWidth - oldPageWidth) < 1 && pages[Current.Id].Input == beforeFold);
             await TabTests(Verify);
             await WorkbenchTests(Verify);
             await MenuTests(Verify);
@@ -373,7 +399,7 @@ internal sealed partial class BrowserWindow
             OpenUpdates();
             Verify("Restart helper embedded in Sift", typeof(App).Assembly.GetManifestResourceNames().Contains("Sift.Restart.exe"));
             await Capture("updates");
-            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 6, 2));
+            Verify("Updater waits for user request", overlay == "Updates" && updateRequest == null && readyVersion == null && InstalledVersion == new Version(0, 7, 0));
             {
                 var originalTab = Current;
                 NoteRelease(InstalledVersion);

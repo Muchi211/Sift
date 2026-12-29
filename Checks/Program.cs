@@ -29,7 +29,7 @@ try
         new Link("safe", "https://example.com/", default), new Link("again", "https://example.com/", default),
         new Link("file", "file:///test.txt", default)] };
     custom.Normalize();
-    Check("Start page rejects duplicates and file shortcuts", custom.StartColor == "Mist" && custom.Shortcuts is [{ Title: "safe" }]);
+    Check("Start page rejects duplicates and file shortcuts", custom.StartColor == "Plain" && custom.Shortcuts is [{ Title: "safe" }]);
     await TransferChecks.Run(dir, Check, args.Contains("--network"));
     if (Array.IndexOf(args, "--update") is int index && index >= 0)
         UpdateChecks.Run(args[index + 1], dir, Check);

@@ -1,4 +1,4 @@
-Sift for Windows 0.6.2
+Sift for Windows 0.7.0
 Public preview • December 2026
 
 Sift is an independent Windows adaptation of Search by Office Commun. The name and icon in this preview are separate from the original app. Office Commun, Microsoft and the uBlock Origin contributors have not endorsed this preview.
@@ -44,6 +44,8 @@ Attribution
 
 Search, copyright (c) 2026 Office Commun. This port adapts parts of the browser design, tab and Space behavior, web address handling, reading view and Shield rules. The original MIT license is included unchanged in LICENSE-Search.txt.
 https://github.com/driceroland/Search/tree/4ce88dd6c14af888270923c138a76e8d7b742287
+The 0.7.0 interface also adapts Design.swift, Side.swift, Omnibox.swift, AddressCommands.swift and Settings.swift from the MIT-licensed Search source linked below. Sift uses WinUI, Windows caption controls and WebView2 in place of the macOS frameworks. The Windows layout keeps a site identity in the title bar and separate hit targets for tabs and close buttons.
+https://github.com/driceroland/Search/tree/92ae8dfb771c00b4b7eb3764d0001888b1a53f38/Sources/Search
 
 The Notices folder contains the licenses and notices for .NET, the Windows App SDK, WinUI, WebView2 SDK and Html Agility Pack. The Windows SDK targeting pack refers to https://aka.ms/WinSDKLicenseURL. The separately installed Microsoft Edge WebView2 Runtime is governed by its own terms.
 

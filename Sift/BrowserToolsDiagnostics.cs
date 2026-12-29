@@ -20,7 +20,9 @@ internal sealed partial class BrowserWindow
         pages[busy.Id].Downloads = 0;
         CloseTab(busy);
         var draft = pages[start.Id].Input!;
-        verify("Toolbar contains a usable theme switch and downloads", appearanceToggle.ActualWidth > 0 && downloadButton.ActualWidth > 0);
+        var options = BrowserMenu().Items;
+        verify("Quiet menu provides downloads and appearance", Quiet && options.Any(x => x.Text.StartsWith("Downloads")) &&
+            options.Any(x => x.Text == "Appearance" && x.Child?.Items.Count == 3));
         var originalHome = state.HomePage;
         var originalBookmarks = state.Bookmarks;
         state.Bookmarks = [];
